@@ -50,6 +50,14 @@ const envSchema = z.object({
    */
   KEEP_ALIVE: z.enum(['on', 'off']).default('on'),
 
+  /**
+   * Apply pending database migrations (./drizzle) before the server starts
+   * listening. Unset = on in production, off elsewhere (db/runMigrations.ts).
+   * Without it a deploy could run new code on an old schema. Set "off" where
+   * a DBA applies migrations by hand with `npm run db:migrate:prod`.
+   */
+  MIGRATE_ON_START: z.enum(['on', 'off']).optional(),
+
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
 
   /**

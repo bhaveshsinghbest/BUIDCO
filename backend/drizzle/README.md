@@ -13,6 +13,11 @@ Hand-written PostgreSQL migrations, applied by `src/db/migrate.ts`:
 
 Take a database backup (`pg_dump`) before applying migrations to any shared or production database.
 
+**Automatic in production:** with `NODE_ENV=production` the server applies pending migrations itself before it starts
+listening (`MIGRATE_ON_START`, on by default there). If a migration fails the server does not start, so a host that
+keeps the previous version running on a failed deploy stays on the old code. Set `MIGRATE_ON_START=off` where a DBA
+applies migrations by hand.
+
 ## Sequence
 
 `0000_baseline.sql` → `0017_cos_eot_division.sql`, then `0019_funds_flow_uc_fields.sql`, `0020_refresh_token_session.sql`, `0021_rate_limit_counter.sql`, `0022_mmsvy_tender_archive.sql`, `0023_pre_tender_dashboard.sql`.

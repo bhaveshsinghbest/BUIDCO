@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { createApp } from './app.js';
 import { db } from './db/client.js';
 import { resolveSslMode } from './db/connection.js';
+import { runMigrations, shouldMigrateOnStart } from './db/runMigrations.js';
 import { env, isProduction } from './env.js';
 import { startKeepAlive } from './lib/keepAlive.js';
 import { describeError, logger } from './lib/logger.js';
@@ -61,6 +62,14 @@ async function reportStartupChecks(): Promise<void> {
 }
 
 async function start(): Promise<void> {
+  // Bring the schema up to date before anything queries it. A failure stops
+  // startup, so the host keeps the previous version running instead of new
+  // code answering every affected page with HTTP 500.
+  if (shouldMigrateOnStart(env)) {
+    const result = await runMigrations();
+    logger.info('db.migrations', { applied: result.applied, alreadyApplied: result.skipped });
+  }
+
   // Refuse to start rather than fail every sign-in or upload later.
   await verifyRateLimitStore();
   await verifyPhotoStorage();

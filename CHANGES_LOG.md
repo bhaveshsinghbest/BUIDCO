@@ -67,3 +67,22 @@ The page underneath one is still `/`, so the path did not change.
 | components/layout/AppShell.tsx | Uses it to close the dashboards and the mobile menu, replacing the path-only check. |
 
 Original `AppShell.tsx`: `C:\Users\spine\Buidco_backups\UDHD_navfix_20261202_originals`.
+
+## Database updates applied automatically on deploy — 2 December 2026
+
+Problem: after deployment, Projects, Funds Flow & UC, Tender Dashboard and Pre-Tender Dashboard showed no data
+("Internal server error"). Cause: pushing updates the code on Render, but nothing applied the two new database
+migrations (0022, 0023), so the new code queried columns and tables that did not exist. Reproduced locally on a
+copy with the old schema: those four failed, Overview worked.
+
+| File (under backend/) | What changed |
+|---|---|
+| src/db/runMigrations.ts (new) | The migration runner, now shared; adds a lock so two processes cannot apply the same file. |
+| src/db/runMigrations.test.ts (new) | Tests for when it runs and where the files are. |
+| src/db/migrate.ts | The command-line migrator now uses it (same behaviour). |
+| src/server.ts | In production, applies pending migrations before it starts. If one fails, the server does not start. |
+| src/env.ts, .env.example, drizzle/README.md | New optional setting `MIGRATE_ON_START` (default: on in production, off in development). |
+
+Verified locally: old schema -> four modules fail; first start applies 0022 and 0023 and they return data; next start
+applies nothing; a deliberately broken migration stops startup and leaves the database unchanged.
+Originals: `C:\Users\spine\Buidco_backups\UDHD_automigrate_20261202_originals`.
