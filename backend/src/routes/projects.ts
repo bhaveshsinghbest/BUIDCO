@@ -10,6 +10,7 @@ import {
   requireProjectUpdate,
 } from '../middleware/auth.js';
 import {
+  archiveTenderProjects,
   assertPdCanAccessProject,
   createProject,
   createProjectsBulk,
@@ -17,6 +18,7 @@ import {
   getProject,
   listProjects,
   listProjectsQuery,
+  tenderArchiveSchema,
   tenderTransferSchema,
   transferTenderSubStage,
   updateProject,
@@ -82,6 +84,22 @@ projectsRouter.post('/tender-transfer', requireProjectUpdate, async (req, res, n
       sessionDivisionId(req),
     );
     res.json(out);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * bhaveshTask.md Tasks 4-6 — Archive (after Work Order Issued) or Re-tender
+ * selected Tender Dashboard projects. Same guard and PD scoping as
+ * /tender-transfer; literal path registered before the `/:projectId` guard
+ * for the same reason. Moves projects to the Archived section without
+ * deleting anything; see archiveTenderProjects.
+ */
+projectsRouter.post('/tender-archive', requireProjectUpdate, async (req, res, next) => {
+  try {
+    const body = tenderArchiveSchema.parse(req.body);
+    res.json(await archiveTenderProjects(body, actorFromReq(req), sessionDivisionId(req)));
   } catch (err) {
     next(err);
   }

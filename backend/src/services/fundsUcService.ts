@@ -1,4 +1,4 @@
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { fundingSources, fundSanctionAgencies, fundsUcStatuses, ucSentToOptions } from '../db/enums.js';
@@ -229,7 +229,14 @@ export async function listFundsUc(pdDivisionId: number | null = null): Promise<F
     .select({ fundsUc: projectFundsUc })
     .from(projectFundsUc)
     .innerJoin(project, eq(project.projectId, projectFundsUc.projectId))
-    .where(pdDivisionId !== null ? eq(project.divisionId, pdDivisionId) : undefined)
+    .where(
+      and(
+        // Tender-Dashboard-only (MMSVY) projects are not part of the portfolio
+        // registers (drizzle/0022).
+        sql`is_portfolio_project(${project.projectId})`,
+        pdDivisionId !== null ? eq(project.divisionId, pdDivisionId) : undefined,
+      ),
+    )
     .orderBy(desc(projectFundsUc.createdAt), desc(projectFundsUc.fundsUcId));
   return withProjectInfo(rows.map((r) => r.fundsUc));
 }

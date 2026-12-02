@@ -38,6 +38,13 @@ export const PROJECT_LABELS: Record<string, string> = {
   tenderSubStage: 'Tender sub-stage',
   nitNumber: 'NIT number',
   nitDate: 'NIT date',
+  tenderArchivedAt: 'Tender archived on',
+  tenderArchiveType: 'Tender archive type',
+  tenderArchivedSubStage: 'Archived at tender sub-stage',
+  tenderArchiveRemarks: 'Archive / re-tender reason',
+  tenderArchivedBy: 'Archived by (user id)',
+  tenderArchivedByLabel: 'Archived by',
+  tenderArchiveRetainUntil: 'Archive retained until',
   plannedEndDate: 'Planned end date',
   revisedEndDate: 'Revised end date',
   delayReason: 'Delay reason',
@@ -96,7 +103,37 @@ export const PROJECT_LABELS: Record<string, string> = {
   mprRemark: 'MPR remark',
   projectId: 'Project ID',
   schemes: 'Schemes',
+  lifecycleModule: 'Lifecycle module',
   table: 'Table',
+};
+
+/** Pre-Tender Dashboard fields (drizzle/0023). */
+export const PRE_TENDER_LABELS: Record<string, string> = {
+  preTenderStage: 'Pre-Tender stage',
+  consultantName: 'Consultant name',
+  consultantHiredOn: 'Consultant hiring date',
+  feasibilityReceivedOn: 'Feasibility report received on',
+  feasibilityStatus: 'Feasibility report status',
+  feasibilityAcceptedOn: 'Feasibility acceptance date',
+  feasibilityReviewRemarks: 'Feasibility review remarks',
+  dprSubmittedOn: 'DPR submitted on',
+  taNumber: 'TA number',
+  taDate: 'TA approval date',
+  taStatus: 'TA status',
+  sltcMeetingDate: 'SLTC meeting date',
+  sltcRef: 'SLTC reference number',
+  sltcDecision: 'SLTC decision status',
+  sltcRemarks: 'SLTC remarks',
+  aaNumber: 'AA number',
+  aaDate: 'AA date',
+  aaAmountCr: 'AA sanctioned amount (₹ Cr)',
+  aaStatus: 'AA approval status',
+  tsNumber: 'TS number',
+  tsDate: 'TS date',
+  boqAmountCr: 'BOQ amount (₹ Cr)',
+  tsStatus: 'TS approval status',
+  boqStatus: 'BOQ approval status',
+  boqDocument: 'BOQ document',
 };
 
 export const COS_EOT_LABELS: Record<string, string> = {
@@ -246,6 +283,7 @@ export const diffMomAction = (b: Row, a: Row): AuditChange[] => diffFields(b, a,
 export const diffPreMonsoon = (b: Row, a: Row): AuditChange[] => diffFields(b, a, PRE_MONSOON_LABELS);
 export const diffFundsUc = (b: Row, a: Row): AuditChange[] => diffFields(b, a, FUNDS_UC_LABELS);
 export const diffGeoPhoto = (b: Row, a: Row): AuditChange[] => diffFields(b, a, GEO_PHOTO_LABELS);
+export const diffPreTender = (b: Row, a: Row): AuditChange[] => diffFields(b, a, PRE_TENDER_LABELS);
 export const diffAppUser = (b: Row, a: Row): AuditChange[] => diffFields(b, a, APP_USER_LABELS);
 export const diffPasswordResetRequest = (b: Row, a: Row): AuditChange[] =>
   diffFields(b, a, PASSWORD_RESET_REQUEST_LABELS);

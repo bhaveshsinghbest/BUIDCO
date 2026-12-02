@@ -6,6 +6,7 @@ import { resolveSslMode } from './db/connection.js';
 import { env, isProduction } from './env.js';
 import { startKeepAlive } from './lib/keepAlive.js';
 import { describeError, logger } from './lib/logger.js';
+import { verifyDocumentStorage } from './lib/documentStorage.js';
 import { verifyPhotoStorage } from './lib/photoStorage.js';
 import { verifyRateLimitStore } from './lib/rateLimit.js';
 
@@ -63,6 +64,7 @@ async function start(): Promise<void> {
   // Refuse to start rather than fail every sign-in or upload later.
   await verifyRateLimitStore();
   await verifyPhotoStorage();
+  await verifyDocumentStorage();
 
   const app = createApp();
   const server: Server = app.listen(env.PORT, () => {

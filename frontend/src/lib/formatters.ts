@@ -34,9 +34,22 @@ export function formatInteger(value: number | null | undefined): string {
   return inrInteger.format(value);
 }
 
+/**
+ * A bare YYYY-MM-DD is a calendar date, not an instant: `new Date()` reads it
+ * as UTC midnight, which shows as the previous day west of Greenwich (QA-15).
+ * Build it as local midnight instead. Timestamps keep their normal meaning.
+ */
+export function toDisplayDate(value: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return new Date(value);
+  const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  // Reject impossible dates (2026-02-31) instead of rolling them over.
+  return date.getDate() === Number(m[3]) ? date : new Date(Number.NaN);
+}
+
 export function formatDate(value: string | Date | null | undefined): string {
   if (!value) return '—';
-  const date = value instanceof Date ? value : new Date(value);
+  const date = value instanceof Date ? value : toDisplayDate(value);
   if (Number.isNaN(date.getTime())) return '—';
   return dateFmt.format(date);
 }

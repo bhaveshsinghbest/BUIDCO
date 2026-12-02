@@ -995,7 +995,7 @@ async function main(): Promise<void> {
       // Walk Tender → (sub-stage complete) → Construction → (O&M if needed),
       // mirroring what the Tender Dashboard's transfer flow does, since the
       // API rejects creating a project directly in Construction/O&M.
-      await updateProject(created.projectId, { tenderSubStage: FINAL_TENDER_SUB_STAGE }, SEED_ACTOR);
+      await updateProject(created.projectId, { tenderSubStage: FINAL_TENDER_SUB_STAGE }, SEED_ACTOR, null, { allowSubStageWrite: true });
       await updateProject(created.projectId, { projectStageV2: 'Construction' }, SEED_ACTOR);
       if (dp.advanceToStage === 'O&M') {
         await updateProject(created.projectId, { projectStageV2: 'O&M' }, SEED_ACTOR);

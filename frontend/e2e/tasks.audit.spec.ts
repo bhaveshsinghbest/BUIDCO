@@ -36,15 +36,15 @@ test.describe('Task 5 — Tender Dashboard keeps the left nav', () => {
     const sidebar = page.getByRole('complementary', { name: 'Primary navigation' });
     await expect(sidebar).toBeVisible();
 
-    await page.getByRole('button', { name: /Tender Dashboard/i }).first().click();
-    await expect(page.getByRole('dialog', { name: 'Tender Dashboard' })).toBeVisible();
+    await page.getByRole('button', { name: 'Tender Dashboard', exact: true }).first().click();
+    await expect(page.getByRole('dialog', { name: 'Tender Dashboard', exact: true })).toBeVisible();
 
     // The whole point of the fix: the nav survives the panel opening.
     await expect(sidebar).toBeVisible();
 
     // And the panel is docked clear of it, not painted over it.
     const navBox = await sidebar.boundingBox();
-    const panelBox = await page.getByRole('dialog', { name: 'Tender Dashboard' }).boundingBox();
+    const panelBox = await page.getByRole('dialog', { name: 'Tender Dashboard', exact: true }).boundingBox();
     expect(navBox).not.toBeNull();
     expect(panelBox).not.toBeNull();
     expect(panelBox!.x).toBeGreaterThanOrEqual(navBox!.x + navBox!.width - 1);
@@ -54,10 +54,10 @@ test.describe('Task 5 — Tender Dashboard keeps the left nav', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page);
 
-    await page.getByRole('button', { name: /Tender Dashboard/i }).first().click();
-    await expect(page.getByRole('dialog', { name: 'Tender Dashboard' })).toBeVisible();
+    await page.getByRole('button', { name: 'Tender Dashboard', exact: true }).first().click();
+    await expect(page.getByRole('dialog', { name: 'Tender Dashboard', exact: true })).toBeVisible();
 
-    const panel = page.getByRole('dialog', { name: 'Tender Dashboard' });
+    const panel = page.getByRole('dialog', { name: 'Tender Dashboard', exact: true });
     const before = (await panel.boundingBox())!.x;
 
     await page.getByRole('button', { name: /Collapse sidebar/i }).click();
@@ -81,11 +81,11 @@ test.describe('Task 5 — Tender Dashboard keeps the left nav', () => {
 
     const burger = page.getByRole('button', { name: /open navigation|menu/i }).first();
     await burger.click();
-    await page.getByRole('button', { name: /Tender Dashboard/i }).first().click();
-    await expect(page.getByRole('dialog', { name: 'Tender Dashboard' })).toBeVisible();
+    await page.getByRole('button', { name: 'Tender Dashboard', exact: true }).first().click();
+    await expect(page.getByRole('dialog', { name: 'Tender Dashboard', exact: true })).toBeVisible();
 
     // The panel must sit below the 50px top bar, not on top of it.
-    const panelBox = await page.getByRole('dialog', { name: 'Tender Dashboard' }).boundingBox();
+    const panelBox = await page.getByRole('dialog', { name: 'Tender Dashboard', exact: true }).boundingBox();
     expect(panelBox!.y).toBeGreaterThanOrEqual(50);
 
     // The hamburger must still be clickable, and reveal a usable nav.
@@ -105,8 +105,8 @@ test.describe('Task 5 — Tender Dashboard keeps the left nav', () => {
   test('the Tender Dashboard item is the only one highlighted while open', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page);
-    await page.getByRole('button', { name: /Tender Dashboard/i }).first().click();
-    await expect(page.getByRole('dialog', { name: 'Tender Dashboard' })).toBeVisible();
+    await page.getByRole('button', { name: 'Tender Dashboard', exact: true }).first().click();
+    await expect(page.getByRole('dialog', { name: 'Tender Dashboard', exact: true })).toBeVisible();
 
     // Poll rather than sample once: these items carry `transition-colors`, so
     // reading immediately catches an interpolated background mid-animation.
@@ -131,7 +131,7 @@ test.describe('Task 5 — Tender Dashboard keeps the left nav', () => {
     const ariaCurrent = await page.evaluate(() => {
       const aside = document.querySelector('aside[aria-label="Primary navigation"]')!;
       const tender = Array.from(aside.querySelectorAll('button')).find((b) =>
-        (b.textContent || '').includes('Tender Dashboard'),
+        (b.textContent || '').trim() === 'Tender Dashboard',
       );
       return tender?.getAttribute('aria-current') ?? null;
     });
@@ -148,8 +148,8 @@ test.describe('Task 5 — Tender Dashboard keeps the left nav', () => {
     await page.setViewportSize({ width: 1440, height: 560 });
     await signIn(page);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole('button', { name: /Tender Dashboard/i }).first().click();
-    await expect(page.getByRole('dialog', { name: 'Tender Dashboard' })).toBeVisible();
+    await page.getByRole('button', { name: 'Tender Dashboard', exact: true }).first().click();
+    await expect(page.getByRole('dialog', { name: 'Tender Dashboard', exact: true })).toBeVisible();
 
     const m = await page.evaluate(() => {
       const aside = document.querySelector('aside[aria-label="Primary navigation"]') as HTMLElement;
@@ -171,7 +171,7 @@ test.describe('Task 5 — Tender Dashboard keeps the left nav', () => {
     expect(m.navMinHeight).toBe('0px');
 
     // Every item must be reachable by scrolling the nav.
-    const last = page.getByRole('button', { name: /Tender Dashboard/i }).first();
+    const last = page.getByRole('button', { name: 'Tender Dashboard', exact: true }).first();
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeVisible();
   });
@@ -180,12 +180,12 @@ test.describe('Task 5 — Tender Dashboard keeps the left nav', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page);
 
-    await page.getByRole('button', { name: /Tender Dashboard/i }).first().click();
-    await expect(page.getByRole('dialog', { name: 'Tender Dashboard' })).toBeVisible();
+    await page.getByRole('button', { name: 'Tender Dashboard', exact: true }).first().click();
+    await expect(page.getByRole('dialog', { name: 'Tender Dashboard', exact: true })).toBeVisible();
 
     await page.getByRole('link', { name: /^Projects$/ }).click();
     await expect(page).toHaveURL(/\/projects/);
-    await expect(page.getByRole('dialog', { name: 'Tender Dashboard' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Tender Dashboard', exact: true })).toHaveCount(0);
   });
 });
 
@@ -219,8 +219,8 @@ test.describe('Task 2 — Milestones removed from project details', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page);
 
-    await page.getByRole('button', { name: /Tender Dashboard/i }).first().click();
-    const dash = page.getByRole('dialog', { name: 'Tender Dashboard' });
+    await page.getByRole('button', { name: 'Tender Dashboard', exact: true }).first().click();
+    const dash = page.getByRole('dialog', { name: 'Tender Dashboard', exact: true });
     await expect(dash).toBeVisible();
     await page.waitForLoadState('networkidle').catch(() => undefined);
 
@@ -385,8 +385,8 @@ test.describe('Division section — status blocks and region scoping', () => {
       await page.getByRole('button', { name: /Total projects/i }).first().click();
       await page.waitForLoadState('networkidle').catch(() => undefined);
       await expect(page.getByText(new RegExp(`All projects · ${region}`))).toBeVisible();
-      const rows = await page.locator('tbody tr').count();
-      expect(rows, `${region} drill-in row count`).toBe(total);
+      // Retrying assertion: the rows arrive after the heading does.
+      await expect(page.locator('tbody tr'), `${region} drill-in row count`).toHaveCount(total, { timeout: 15_000 });
 
       // Collapse the drill-in and the region before the next iteration.
       await page.getByRole('button', { name: /Total projects/i }).first().click();

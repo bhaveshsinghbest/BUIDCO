@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGetLookupsQuery } from '../../app/api/lookupsApi';
 import {
+  useArchiveTenderMutation,
   useGetProjectQuery,
-  useListProjectsQuery,
+  useListTenderProjectsQuery,
   useTransferTenderMutation,
   useUpdateProjectNitMutation,
 } from '../../app/api/projectsApi';
@@ -15,6 +16,8 @@ import {
   displayNitNumber,
   FINAL_TENDER_SUB_STAGE,
   FIRST_TENDER_SUB_STAGE,
+  PENDING_TENDER_SUB_STAGES,
+  pendingTenderProjects,
   TENDER_SUB_STAGES,
 } from '../../features/tender/tenderWorkflow';
 import type { Lookups, ProjectListItem, TenderSubStage } from '../../types/api';
@@ -27,22 +30,37 @@ import { ColumnFilterText, ColumnFilterSelect, textMatches, selectMatches } from
 import { ProjectProfileModal } from '../projects/ProjectProfileModal';
 import { RemarksButton, RemarksDialog } from '../projects/RemarksDialog';
 import { Skeleton } from '../ui/skeleton';
+import { ArchivedTab } from './ArchivedTab';
+import { TenderArchiveDialog, type TenderArchiveAction } from './TenderArchiveDialog';
 
 interface Props {
   open: boolean;
   onClose: () => void;
 }
 
-type TabKey = 'dashboard' | 'stages';
+type TabKey = 'dashboard' | 'stages' | 'archived';
 
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'dashboard', label: 'Dashboard' },
   { key: 'stages', label: 'Project Stages' },
+  { key: 'archived', label: 'Archived' },
 ];
+
+/**
+ * What the Dashboard tab's drill-down is showing: one sub-stage, or the
+ * Cumulative Pending Projects roll-up (bhaveshTask.md Task 3).
+ */
+type DrillSelection = TenderSubStage | 'pending';
+
+/** An Archive / Re-tender waiting for the user's confirmation. */
+interface ArchiveRequest {
+  action: TenderArchiveAction;
+  projects: ProjectListItem[];
+}
 
 export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | null {
   const [tab, setTab] = useState<TabKey>('dashboard');
-  const [selectedStage, setSelectedStage] = useState<TenderSubStage | null>(null);
+  const [selectedStage, setSelectedStage] = useState<DrillSelection | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [stagesActive, setStagesActive] = useState<TenderSubStage>(FIRST_TENDER_SUB_STAGE);
   const [flash, setFlash] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
@@ -51,23 +69,29 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
   // stacked on top of this dashboard, instead of navigating to /projects/:id
   // and closing the dashboard behind it.
   const [openProjectId, setOpenProjectId] = useState<string | null>(null);
+  const [archiveRequest, setArchiveRequest] = useState<ArchiveRequest | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
 
   const lookupsQuery = useGetLookupsQuery(undefined, { skip: !open });
-  // Backend listProjectsQuery caps `limit` at 100 (max page size). Anything
-  // over that trips validation and the whole modal shows empty buckets.
-  const projectsQuery = useListProjectsQuery(
-    open ? { projectStage: 'Tender', limit: 100 } : { limit: 1 },
-    { skip: !open },
-  );
+  // `tender` scope: every Tender-stage project that is not archived —
+  // MMSVY (Tender-Dashboard-only) projects included, which no other screen
+  // lists. All pages are read, so counts never stop at the 100-row page size.
+  const projectsQuery = useListTenderProjectsQuery({ scope: 'tender' }, { skip: !open });
+  const archivedQuery = useListTenderProjectsQuery({ scope: 'tender-archive' }, { skip: !open });
   const [transferTender, transferState] = useTransferTenderMutation();
+  const [archiveTender, archiveState] = useArchiveTenderMutation();
   const currentUser = useAppSelector(selectCurrentUser);
+  // Same rule the API enforces on /tender-transfer and /tender-archive
+  // (requireProjectUpdate): MD, or any user granted Update Projects. PDs are
+  // further limited to their own division by the server.
   const canTransfer =
     currentUser?.role === 'MD' || Boolean(currentUser?.canUpdateProjects);
 
   const tenderProjects = useMemo(
-    () => (projectsQuery.data?.items ?? []).filter((p) => p.projectStageV2 === 'Tender'),
+    () => (projectsQuery.data ?? []).filter((p) => p.projectStageV2 === 'Tender' && !p.tenderArchivedAt),
     [projectsQuery.data],
   );
+  const archivedProjects = archivedQuery.data ?? [];
 
   // Reset transient state on close so re-opens start fresh.
   useEffect(() => {
@@ -79,6 +103,8 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
       setFlash(null);
       setRemarksProject(null);
       setOpenProjectId(null);
+      setArchiveRequest(null);
+      setArchiveError(null);
     }
   }, [open]);
 
@@ -95,11 +121,13 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose();
+      // While the Archive / Re-tender confirmation is up, Escape belongs to
+      // it (it cancels the dialog) — it must not also close the dashboard.
+      if (e.key === 'Escape' && !archiveRequest) onClose();
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [open, onClose]);
+  }, [open, onClose, archiveRequest]);
 
   useEffect(() => {
     if (!open) return;
@@ -113,7 +141,13 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
   if (!open) return null;
 
   const byStage = bucketByTenderSubStage(tenderProjects);
-  const drillProjects = selectedStage ? byStage.get(selectedStage) ?? [] : [];
+  const pendingProjects = pendingTenderProjects(byStage);
+  const drillProjects =
+    selectedStage === 'pending'
+      ? pendingProjects
+      : selectedStage
+        ? byStage.get(selectedStage) ?? []
+        : [];
   const activeStageProjects = byStage.get(stagesActive) ?? [];
 
   const toggleSelect = (projectId: string): void => {
@@ -134,10 +168,61 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
 
   const activeIdx = TENDER_SUB_STAGES.indexOf(stagesActive);
   const canPrev = activeIdx > 0;
-  const canNext = activeIdx < TENDER_SUB_STAGES.length - 1;
+  // Task 5 — "Transfer to Next Stage" stays enabled at the final sub-stage
+  // (Work Order Issued); there it archives instead of transferring.
+  const atFinalStage = stagesActive === FINAL_TENDER_SUB_STAGE;
+  const canNext = activeIdx >= 0;
+
+  const requestArchive = (action: TenderArchiveAction, projects: ProjectListItem[]): void => {
+    if (!canTransfer || projects.length === 0) return;
+    setArchiveError(null);
+    setArchiveRequest({ action, projects });
+  };
+
+  const confirmArchive = async (remarks: string): Promise<void> => {
+    if (!archiveRequest || archiveState.isLoading) return;
+    const { action, projects } = archiveRequest;
+    setArchiveError(null);
+    try {
+      const result = await archiveTender({
+        projectIds: projects.map((p) => p.projectId),
+        action,
+        ...(remarks ? { remarks } : {}),
+      }).unwrap();
+      const done = result.archived.length;
+      const skipped = result.skipped.length;
+      const verb = action === 'archive' ? 'Archived' : 'Re-tendered';
+      if (done === 0) {
+        // Nothing changed — keep the dialog open with the reason, so the
+        // user sees why rather than a flash behind the overlay.
+        setArchiveError(result.skipped[0]?.reason ?? 'No projects were changed.');
+        return;
+      }
+      setFlash({
+        text: `${verb} ${done} project${done === 1 ? '' : 's'} — moved to the Archived tab${
+          skipped > 0 ? ` · ${skipped} skipped (${result.skipped[0]?.reason ?? 'see Archived tab'})` : ''
+        }.`,
+        kind: 'ok',
+      });
+      setArchiveRequest(null);
+      setSelectedIds(new Set());
+    } catch (err) {
+      setArchiveError(readError(err, action === 'archive' ? 'Archive failed. Please retry.' : 'Re-tender failed. Please retry.'));
+    }
+  };
 
   const runTransfer = async (direction: 'next' | 'prev'): Promise<void> => {
     if (!canTransfer || selectedIds.size === 0) return;
+    // Task 5 — at Work Order Issued there is no next sub-stage: the
+    // "transfer" is the hand-off to the archive, behind the same
+    // confirmation as the row's Archive button.
+    if (direction === 'next' && atFinalStage) {
+      requestArchive(
+        'archive',
+        activeStageProjects.filter((p) => selectedIds.has(p.projectId)),
+      );
+      return;
+    }
     // NIT_addition_instructions.md §2 — pre-flight validation: moving forward
     // out of NIT Published requires every selected project to have both
     // NIT Number AND NIT Date. Backend re-checks; this saves a round trip
@@ -161,6 +246,7 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
       const result = await transferTender({
         projectIds: [...selectedIds],
         direction,
+        fromSubStage: stagesActive,
       }).unwrap();
       const movedCount = result.moved.length;
       const skippedCount = result.skipped.length;
@@ -181,7 +267,7 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
       }
       setSelectedIds(new Set());
     } catch (err) {
-      setFlash({ text: readError(err), kind: 'err' });
+      setFlash({ text: readError(err, 'Bulk transfer failed. Please retry.'), kind: 'err' });
     }
   };
 
@@ -256,6 +342,11 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
             )}
           >
             {t.label}
+            {t.key === 'archived' && archivedProjects.length > 0 ? (
+              <span className="ml-1.5 rounded-full bg-[#E5E7EB] px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-[#4B5563]">
+                {archivedProjects.length}
+              </span>
+            ) : null}
           </button>
         ))}
       </nav>
@@ -278,14 +369,27 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
           </div>
         ) : null}
 
-        {projectsQuery.isLoading ? (
+        {tab === 'archived' ? (
+          <ArchivedTab
+            projects={archivedProjects}
+            loading={archivedQuery.isLoading}
+            error={archivedQuery.isError}
+            lookups={lookupsQuery.data}
+            onOpenProject={setOpenProjectId}
+          />
+        ) : projectsQuery.isLoading ? (
           <div className="space-y-3">
             <Skeleton className="h-24 w-full" />
             <Skeleton className="h-64 w-full" />
           </div>
+        ) : projectsQuery.isError ? (
+          <p className="rounded border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-4 text-center text-[12.5px] text-[#B91C1C]">
+            Could not load tender projects. Please close and reopen the Tender Dashboard to retry.
+          </p>
         ) : tab === 'dashboard' ? (
           <DashboardTab
             byStage={byStage}
+            pendingProjects={pendingProjects}
             selectedStage={selectedStage}
             onSelect={setSelectedStage}
             drillProjects={drillProjects}
@@ -305,15 +409,33 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
             onClearSelection={clearSelection}
             canPrev={canPrev}
             canNext={canNext}
+            atFinalStage={atFinalStage}
             canTransfer={canTransfer}
-            busy={transferState.isLoading}
+            busy={transferState.isLoading || archiveState.isLoading}
             onTransferPrev={() => void runTransfer('prev')}
             onTransferNext={() => void runTransfer('next')}
+            onArchive={(p) => requestArchive('archive', [p])}
+            onRetender={(p) => requestArchive('retender', [p])}
             lookups={lookupsQuery.data}
             onOpenProject={setOpenProjectId}
           />
         )}
       </div>
+
+      {archiveRequest ? (
+        <TenderArchiveDialog
+          action={archiveRequest.action}
+          projects={archiveRequest.projects}
+          busy={archiveState.isLoading}
+          error={archiveError}
+          onCancel={() => {
+            if (archiveState.isLoading) return;
+            setArchiveRequest(null);
+            setArchiveError(null);
+          }}
+          onConfirm={(remarks) => void confirmArchive(remarks)}
+        />
+      ) : null}
 
       {remarksProject ? (
         <RemarksDialog
@@ -326,7 +448,13 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
 
       {/* Task 4 (bhaveshTask.md) — stacked on top of this dashboard rather
           than navigating away, so closing it returns exactly here. */}
-      <ProjectProfileModal projectId={openProjectId} onClose={() => setOpenProjectId(null)} />
+      <ProjectProfileModal
+        projectId={openProjectId}
+        onClose={() => setOpenProjectId(null)}
+        // Projects transferred from the Pre-Tender Dashboard get a read-only
+        // Pre-Tender History tab (bhaveshTask.md §13); nothing else changes.
+        showPreTenderHistory
+      />
     </div>
   );
 }
@@ -419,11 +547,12 @@ function sectorNameOf(project: ProjectListItem, lookups: Lookups | undefined): s
 }
 
 function DashboardTab({
-  byStage, selectedStage, onSelect, drillProjects, lookups, onOpenRemarks, onOpenProject,
+  byStage, pendingProjects, selectedStage, onSelect, drillProjects, lookups, onOpenRemarks, onOpenProject,
 }: {
   byStage: Map<TenderSubStage, ProjectListItem[]>;
-  selectedStage: TenderSubStage | null;
-  onSelect: (s: TenderSubStage | null) => void;
+  pendingProjects: ProjectListItem[];
+  selectedStage: DrillSelection | null;
+  onSelect: (s: DrillSelection | null) => void;
   drillProjects: ProjectListItem[];
   lookups: Lookups | undefined;
   onOpenRemarks: (project: ProjectListItem) => void;
@@ -434,6 +563,15 @@ function DashboardTab({
   const [colFilters, setColFilters] = useState<Record<string, string>>({});
   const setColFilter = (key: string, value: string): void =>
     setColFilters((prev) => ({ ...prev, [key]: value }));
+  const isPending = selectedStage === 'pending';
+  const drillTitle = isPending ? 'Cumulative Pending Projects' : selectedStage;
+
+  // The sub-stage column filter only means something in the pending
+  // roll-up, where rows come from five sub-stages; drop it when the drill
+  // switches to a single stage so it cannot hide rows invisibly.
+  useEffect(() => {
+    if (!isPending) setColFilters((prev) => (prev.subStage ? { ...prev, subStage: '' } : prev));
+  }, [isPending]);
 
   // bhaveshTask.md — 4 prominent dropdown filters shown above the table,
   // independent of (and combined with) the per-column filters above.
@@ -504,6 +642,7 @@ function DashboardTab({
       if (!textMatches(colFilters.nitDate ?? '', p.nitDate)) return false;
       if (!textMatches(colFilters.lastUpdated ?? '', p.lastUpdated?.slice(0, 10))) return false;
       if (!textMatches(colFilters.remark ?? '', p.remark)) return false;
+      if (!selectMatches(colFilters.subStage ?? '', p.tenderSubStage)) return false;
 
       // Prominent above-table dropdown filters.
       if (filterStatus && p.status !== filterStatus) return false;
@@ -549,8 +688,43 @@ function DashboardTab({
     return arr;
   }, [filteredDrillProjects, sortKey, sortDir, lookups]);
 
+  const pendingActive = selectedStage === 'pending';
+
   return (
     <div className="space-y-4">
+      {/* Task 3 — Cumulative Pending Projects: full width, above the eight
+          stage boxes. Counted from the same live, de-duplicated buckets the
+          boxes use (archived projects are never in them), so it always equals
+          the sum of the five pending boxes below. */}
+      <button
+        type="button"
+        onClick={() => onSelect(pendingActive ? null : 'pending')}
+        aria-pressed={pendingActive}
+        className={cn(
+          'flex w-full flex-col gap-2 rounded-lg border p-3 text-left shadow-sm transition-colors sm:flex-row sm:items-center sm:justify-between sm:p-4',
+          pendingActive
+            ? 'border-[#B45309] bg-[#FFFBEB]'
+            : 'border-[#FCD34D] bg-gradient-to-r from-[#FFFBEB] to-white hover:border-[#F59E0B]',
+        )}
+      >
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#92400E]">
+            Cumulative Pending Projects
+          </span>
+          <span className="text-[11.5px] text-[#6B7280]">
+            Projects currently in {PENDING_TENDER_SUB_STAGES.join(', ')}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-baseline gap-2">
+          <span className="text-[30px] font-extrabold leading-none tabular-nums text-[#111827]">
+            {pendingProjects.length}
+          </span>
+          <span className="text-[12px] text-[#6B7280]">
+            {pendingProjects.length === 1 ? 'Project' : 'Projects'}
+          </span>
+        </span>
+      </button>
+
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {TENDER_SUB_STAGES.map((stage) => {
           const count = byStage.get(stage)?.length ?? 0;
@@ -589,9 +763,9 @@ function DashboardTab({
 
       {selectedStage ? (
         <section className="rounded-lg border border-[#E5E7EB] bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-[#F3F4F6] bg-[#F9FAFB] px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F4F6] bg-[#F9FAFB] px-3 py-2">
             <span className="text-[12px] font-bold text-[#111827]">
-              {selectedStage}
+              {drillTitle}
               <span className="ml-2 text-[11px] font-normal text-[#6B7280]">
                 — {activeFilterCount > 0
                   ? `${filteredDrillProjects.length} of ${drillProjects.length} project${drillProjects.length === 1 ? '' : 's'} match ${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'}`
@@ -729,10 +903,19 @@ function DashboardTab({
                         placeholder="e.g. 2026-08"
                       />
                     </th>
-                    {/* Every row already shares the same value (drillProjects is
-                        pre-scoped to `selectedStage`) — a filter here would only
-                        ever be all-or-nothing, so it's left as a plain header. */}
-                    <th className="px-3 py-2 text-left">Current Sub-Stage</th>
+                    {/* For a single stage every row shares the same value, so a
+                        filter would be all-or-nothing and the header stays plain.
+                        The pending roll-up mixes five stages, so it gets one. */}
+                    <th className="px-3 py-2 text-left align-top">
+                      <div>Current Sub-Stage</div>
+                      {isPending ? (
+                        <ColumnFilterSelect
+                          value={colFilters.subStage ?? ''}
+                          onChange={(v) => setColFilter('subStage', v)}
+                          options={PENDING_TENDER_SUB_STAGES.map((s) => ({ value: s, label: s }))}
+                        />
+                      ) : null}
+                    </th>
                     <th className="px-3 py-2 text-left align-top">
                       <button type="button" onClick={() => onSort('delay')} className="cursor-pointer hover:text-[#1E3A5F]" title="Sort by delay — Low to High / High to Low">
                         Delay<span aria-hidden>{arrow('delay')}</span>
@@ -762,8 +945,10 @@ function DashboardTab({
                         </div>
                         <div className="mt-1 text-[11.5px] text-[#6B7280]">
                           {drillProjects.length === 0
-                            ? 'No projects are currently in this sub-stage.'
-                            : `None of the ${drillProjects.length} project${drillProjects.length === 1 ? '' : 's'} in this sub-stage match the selected filters.`}
+                            ? isPending
+                              ? 'No projects are currently pending in the tender workflow.'
+                              : 'No projects are currently in this sub-stage.'
+                            : `None of the ${drillProjects.length} project${drillProjects.length === 1 ? '' : 's'} ${isPending ? 'pending' : 'in this sub-stage'} match the selected filters.`}
                         </div>
                       </td>
                     </tr>
@@ -773,7 +958,7 @@ function DashboardTab({
                         key={p.projectId}
                         project={p}
                         lookups={lookups}
-                        subStage={selectedStage}
+                        subStage={p.tenderSubStage ?? FIRST_TENDER_SUB_STAGE}
                         onOpenRemarks={onOpenRemarks}
                         onOpenProject={onOpenProject}
                       />
@@ -786,7 +971,7 @@ function DashboardTab({
         </section>
       ) : (
         <p className="rounded border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-4 text-center text-[12px] text-[#6B7280]">
-          Click a sub-stage card above to see the projects in that stage.
+          Click Cumulative Pending Projects or a sub-stage card above to see its projects.
         </p>
       )}
     </div>
@@ -876,8 +1061,8 @@ function divisionNameOf(project: ProjectListItem, lookups: Lookups | undefined):
 function StagesTab({
   stagesActive, onStageChange, byStage, projects, selectedIds,
   onToggleSelect, onSelectAll, onClearSelection,
-  canPrev, canNext, canTransfer, busy, onTransferPrev, onTransferNext,
-  lookups, onOpenProject,
+  canPrev, canNext, atFinalStage, canTransfer, busy, onTransferPrev, onTransferNext,
+  onArchive, onRetender, lookups, onOpenProject,
 }: {
   stagesActive: TenderSubStage;
   onStageChange: (s: TenderSubStage) => void;
@@ -889,14 +1074,22 @@ function StagesTab({
   onClearSelection: () => void;
   canPrev: boolean;
   canNext: boolean;
+  /** At Work Order Issued, Transfer to Next Stage archives (Task 5). */
+  atFinalStage: boolean;
   canTransfer: boolean;
   busy: boolean;
   onTransferPrev: () => void;
   onTransferNext: () => void;
+  onArchive: (project: ProjectListItem) => void;
+  onRetender: (project: ProjectListItem) => void;
   lookups: Lookups | undefined;
   onOpenProject: (projectId: string) => void;
 }): JSX.Element {
   const selectionCount = selectedIds.size;
+  const isNitPublished = stagesActive === 'NIT Published';
+  // Checkbox, name, division, scheme, contractor, NIT no., NIT date,
+  // [NIT save], last updated, actions.
+  const columnCount = isNitPublished ? 10 : 9;
 
   // Task: Table Column Filter for the Project Stages table — same
   // independent-per-column pattern as every other table in the app.
@@ -909,11 +1102,17 @@ function StagesTab({
     const names = new Set((lookups?.divisions ?? []).map((d) => d.divisionName));
     return Array.from(names).sort();
   }, [lookups]);
+  // Every scheme, MMSVY included — this is the one screen its projects live on.
+  const schemeOptions = useMemo(() => {
+    const names = new Set((lookups?.schemes ?? []).map((s) => s.schemeName));
+    return Array.from(names).sort();
+  }, [lookups]);
 
   const filteredProjects = useMemo(() => {
     return projects.filter((p) => {
       if (!textMatches(colFilters.projectName ?? '', p.projectName)) return false;
       if (!selectMatches(colFilters.division ?? '', divisionNameOf(p, lookups))) return false;
+      if (colFilters.scheme && !schemeNamesOf(p, lookups).includes(colFilters.scheme)) return false;
       if (!textMatches(colFilters.contractor ?? '', p.contractor)) return false;
       if (!textMatches(colFilters.nitNumber ?? '', p.nitNumber)) return false;
       return true;
@@ -999,7 +1198,7 @@ function StagesTab({
             </button>
           ) : null}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {!canTransfer ? (
             <span className="text-[11px] italic text-[#B45309]">
               Read-only — needs Update Projects permission.
@@ -1018,9 +1217,13 @@ function StagesTab({
             size="sm"
             onClick={onTransferNext}
             disabled={!canTransfer || !canNext || selectionCount === 0 || busy}
-            title={!canNext ? 'Already at the final sub-stage' : undefined}
+            title={
+              atFinalStage
+                ? 'Work Order Issued is the final stage — the selected projects will be archived'
+                : undefined
+            }
           >
-            Transfer to Next Stage →
+            {atFinalStage ? 'Transfer to Next Stage → Archive' : 'Transfer to Next Stage →'}
           </Button>
         </div>
       </div>
@@ -1034,7 +1237,7 @@ function StagesTab({
               : `${projects.length} project${projects.length === 1 ? '' : 's'}`}
             {stagesActive === FINAL_TENDER_SUB_STAGE ? (
               <span className="ml-2 rounded bg-[#F0FDF4] px-1.5 py-0.5 text-[10px] font-semibold text-[#15803D]">
-                ✓ Tender complete — eligible for Construction
+                ✓ Tender complete — eligible for Construction · Archive to move to the Archived tab
               </span>
             ) : null}
           </span>
@@ -1045,7 +1248,7 @@ function StagesTab({
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] border-collapse text-[12px]">
+            <table className="w-full min-w-[1080px] border-collapse text-[12px]">
               <thead>
                 <tr className="bg-[#F9FAFB] text-[10.5px] font-bold uppercase tracking-wider text-[#6B7280]">
                   <th className="w-8 px-2 py-2 align-top">
@@ -1064,6 +1267,14 @@ function StagesTab({
                     />
                   </th>
                   <th className="px-3 py-2 text-left align-top">
+                    <div>Scheme</div>
+                    <ColumnFilterSelect
+                      value={colFilters.scheme ?? ''}
+                      onChange={(v) => setColFilter('scheme', v)}
+                      options={schemeOptions.map((s) => ({ value: s, label: s }))}
+                    />
+                  </th>
+                  <th className="px-3 py-2 text-left align-top">
                     <div>Contractor</div>
                     <ColumnFilterText value={colFilters.contractor ?? ''} onChange={(v) => setColFilter('contractor', v)} />
                   </th>
@@ -1072,19 +1283,20 @@ function StagesTab({
                     <ColumnFilterText value={colFilters.nitNumber ?? ''} onChange={(v) => setColFilter('nitNumber', v)} />
                   </th>
                   <th className="px-3 py-2 text-left align-top">NIT Date</th>
-                  {stagesActive === 'NIT Published' ? (
+                  {isNitPublished ? (
                     <th className="px-3 py-2 text-left align-top">
                       <span className="sr-only">NIT actions</span>
                     </th>
                   ) : null}
                   <th className="px-3 py-2 text-left align-top">Last Updated</th>
+                  <th className="px-3 py-2 text-left align-top">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredProjects.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={stagesActive === 'NIT Published' ? 8 : 7}
+                      colSpan={columnCount}
                       className="px-3 py-6 text-center text-[#6B7280]"
                     >
                       No projects match the current column filters.
@@ -1099,9 +1311,20 @@ function StagesTab({
                       checked={selectedIds.has(p.projectId)}
                       onToggle={() => onToggleSelect(p.projectId)}
                       disableCheckbox={!canTransfer || busy}
-                      isNitPublished={stagesActive === 'NIT Published'}
+                      isNitPublished={isNitPublished}
                       canEditNit={canTransfer}
                       onOpenProject={onOpenProject}
+                      canArchive={canTransfer && !busy && atFinalStage}
+                      canRetender={canTransfer && !busy}
+                      archiveDisabledReason={
+                        !canTransfer
+                          ? 'Read-only — needs Update Projects permission'
+                          : !atFinalStage
+                            ? `Archive is available once the project reaches ${FINAL_TENDER_SUB_STAGE}; use Re-tender to archive an unfinished tender`
+                            : undefined
+                      }
+                      onArchive={() => onArchive(p)}
+                      onRetender={() => onRetender(p)}
                     />
                   ))
                 )}
@@ -1127,6 +1350,7 @@ function StagesTab({
 function StageProjectRow({
   project, lookups, checked, onToggle, disableCheckbox,
   isNitPublished, canEditNit, onOpenProject,
+  canArchive, canRetender, archiveDisabledReason, onArchive, onRetender,
 }: {
   project: ProjectListItem;
   lookups: Lookups | undefined;
@@ -1136,7 +1360,15 @@ function StageProjectRow({
   isNitPublished: boolean;
   canEditNit: boolean;
   onOpenProject: (projectId: string) => void;
+  /** Task 4 — Archive: only at Work Order Issued, only with update rights. */
+  canArchive: boolean;
+  /** Task 4 — Re-tender: any sub-stage, only with update rights. */
+  canRetender: boolean;
+  archiveDisabledReason: string | undefined;
+  onArchive: () => void;
+  onRetender: () => void;
 }): JSX.Element {
+  const schemeNames = schemeNamesOf(project, lookups);
   const division = project.divisionId
     ? lookups?.divisions.find((d) => d.divisionId === project.divisionId)?.divisionName ?? '—'
     : '—';
@@ -1199,6 +1431,9 @@ function StageProjectRow({
         </button>
       </td>
       <td className="px-3 py-2 text-[#374151]">{division}</td>
+      <td className="px-3 py-2 text-[#374151]">
+        {schemeNames.length > 0 ? schemeNames.join(', ') : '—'}
+      </td>
       <td className="px-3 py-2 text-[#374151]">{project.contractor ?? '—'}</td>
 
       {/* NIT Number cell — editable only during NIT Published */}
@@ -1260,6 +1495,36 @@ function StageProjectRow({
       <td className="px-3 py-2 tabular-nums text-[#6B7280]">
         {project.lastUpdated ? formatDate(project.lastUpdated.slice(0, 10)) : '—'}
       </td>
+
+      {/* Task 4 — row actions. Transfer to Previous / Next Stage stay on the
+          toolbar above (they act on the selection); these act on this row,
+          each behind a confirmation dialog. */}
+      <td className="px-3 py-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={onRetender}
+            disabled={!canRetender}
+            title={canRetender ? 'Close this tender and move the project to Archived as Re-tendered' : 'Read-only — needs Update Projects permission'}
+            aria-label={`Re-tender ${project.projectName}`}
+            className="border-[#FCD34D] text-[#92400E] hover:bg-[#FFFBEB]"
+          >
+            ↻ Re-tender
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={onArchive}
+            disabled={!canArchive}
+            title={canArchive ? 'Move this completed tender to Archived' : archiveDisabledReason}
+            aria-label={`Archive ${project.projectName}`}
+            className="border-[#86EFAC] text-[#166534] hover:bg-[#F0FDF4]"
+          >
+            ⤓ Archive
+          </Button>
+        </div>
+      </td>
     </tr>
   );
 }
@@ -1286,13 +1551,19 @@ function NitReadOnly({
   return <span className="text-[#111827]">{value}</span>;
 }
 
-function readError(err: unknown): string {
+function readError(err: unknown, fallback = 'Something went wrong. Please retry.'): string {
   if (err && typeof err === 'object' && 'data' in err) {
     const data = (err as { data?: unknown }).data;
     if (data && typeof data === 'object' && 'error' in data) {
-      const e = (data as { error?: { message?: string } }).error;
+      const e = (data as {
+        error?: { message?: string; details?: { fieldErrors?: Record<string, string[] | undefined> } };
+      }).error;
+      // A validation failure's useful text is in the field errors (e.g. the
+      // re-tender reason being too short), not the generic summary.
+      const fieldMsg = Object.values(e?.details?.fieldErrors ?? {}).flat()[0];
+      if (fieldMsg) return fieldMsg;
       if (e?.message) return e.message;
     }
   }
-  return 'Bulk transfer failed. Please retry.';
+  return fallback;
 }

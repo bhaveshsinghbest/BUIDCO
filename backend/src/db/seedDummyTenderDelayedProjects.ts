@@ -147,7 +147,7 @@ async function main(): Promise<void> {
 
     const createdProject = await createProject(input, SEED_ACTOR);
     if (spec.subStage !== 'NIT Published') {
-      await updateProject(createdProject.projectId, { tenderSubStage: spec.subStage }, SEED_ACTOR);
+      await updateProject(createdProject.projectId, { tenderSubStage: spec.subStage }, SEED_ACTOR, null, { allowSubStageWrite: true });
     }
     process.stdout.write(`apply ${spec.projectName} [${spec.subStage}, ${spec.bucketLabel}]\n`);
     created++;

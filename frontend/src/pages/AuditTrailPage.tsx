@@ -98,6 +98,7 @@ export function AuditTrailPage(): JSX.Element {
           </button>
         ))}
         <select
+          aria-label="Filter by user"
           value={userFilter}
           onChange={(e) => {
             setUserFilter(e.target.value);
@@ -116,6 +117,7 @@ export function AuditTrailPage(): JSX.Element {
           value={projectIdFilter}
           onChange={(e) => setProjectIdFilter(e.target.value)}
           onBlur={goFirst}
+          aria-label="Filter by project ID"
           placeholder="Project ID (UUID)…"
           className="h-8 w-64 rounded border border-[#D1D5DB] px-3 text-[12.5px]"
         />

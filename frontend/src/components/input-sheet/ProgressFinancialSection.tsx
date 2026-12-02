@@ -105,6 +105,7 @@ export function ProgressFinancialSection({ draft, setField, cosItems, num = '02'
               type="text"
               value={draft.mprMonth ?? ''}
               onChange={(e) => setField('mprMonth', e.target.value || null)}
+              aria-label="MPR Month"
               placeholder="MPR Month (e.g. Jun 2026)"
               className="h-9 rounded border border-[#D1D5DB] px-3 text-[13px]"
             />
@@ -118,6 +119,7 @@ export function ProgressFinancialSection({ draft, setField, cosItems, num = '02'
               type="text"
               value={draft.expenditureCentralRaw ?? ''}
               onChange={(e) => setField('expenditureCentralRaw', e.target.value || null)}
+              aria-label="Expenditure — Central Share (raw)"
               placeholder="Expenditure — Central Share (raw)"
               className="h-9 rounded border border-[#D1D5DB] px-3 text-[13px]"
             />
@@ -125,6 +127,7 @@ export function ProgressFinancialSection({ draft, setField, cosItems, num = '02'
               type="text"
               value={draft.expenditureStateRaw ?? ''}
               onChange={(e) => setField('expenditureStateRaw', e.target.value || null)}
+              aria-label="Expenditure — State Share (raw)"
               placeholder="Expenditure — State Share (raw)"
               className="h-9 rounded border border-[#D1D5DB] px-3 text-[13px]"
             />
@@ -132,6 +135,7 @@ export function ProgressFinancialSection({ draft, setField, cosItems, num = '02'
               type="text"
               value={draft.manpowerEngagedRaw ?? ''}
               onChange={(e) => setField('manpowerEngagedRaw', e.target.value || null)}
+              aria-label="Manpower Engaged (nos.)"
               placeholder="Manpower Engaged (nos.)"
               className="h-9 rounded border border-[#D1D5DB] px-3 text-[13px]"
             />
@@ -139,6 +143,7 @@ export function ProgressFinancialSection({ draft, setField, cosItems, num = '02'
               type="text"
               value={draft.progressPrevMonthRaw ?? ''}
               onChange={(e) => setField('progressPrevMonthRaw', e.target.value || null)}
+              aria-label="Progress — up to previous month"
               placeholder="Progress — up to previous month"
               className="h-9 rounded border border-[#D1D5DB] px-3 text-[13px]"
             />
@@ -146,12 +151,14 @@ export function ProgressFinancialSection({ draft, setField, cosItems, num = '02'
               type="text"
               value={draft.progressThisMonthRaw ?? ''}
               onChange={(e) => setField('progressThisMonthRaw', e.target.value || null)}
+              aria-label="Progress — during this month"
               placeholder="Progress — during this month"
               className="h-9 rounded border border-[#D1D5DB] px-3 text-[13px]"
             />
             <textarea
               value={draft.mainComponentScope ?? ''}
               onChange={(e) => setField('mainComponentScope', e.target.value || null)}
+              aria-label="Main Component (with scope)"
               placeholder="Main Component (with scope)"
               rows={2}
               className="rounded border border-[#D1D5DB] px-3 py-1.5 text-[13px] md:col-span-2"
@@ -159,6 +166,7 @@ export function ProgressFinancialSection({ draft, setField, cosItems, num = '02'
             <textarea
               value={draft.mprRemark ?? ''}
               onChange={(e) => setField('mprRemark', e.target.value || null)}
+              aria-label="MPR Remarks / Issues in Execution"
               placeholder="MPR Remarks / Issues in Execution"
               rows={2}
               className="rounded border border-[#D1D5DB] px-3 py-1.5 text-[13px] md:col-span-3"

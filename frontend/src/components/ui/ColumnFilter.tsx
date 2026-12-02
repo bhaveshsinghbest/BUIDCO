@@ -1,3 +1,4 @@
+import { nameFromColumn } from '../../lib/a11y';
 import { cn } from '../../lib/utils';
 
 /**
@@ -24,6 +25,7 @@ export function ColumnFilterText({
 }): JSX.Element {
   return (
     <input
+      ref={nameFromColumn}
       type="text"
       value={value}
       onChange={(e) => onChange(e.target.value)}
@@ -53,6 +55,7 @@ export function ColumnFilterSelect({
 }): JSX.Element {
   return (
     <select
+      ref={nameFromColumn}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onClick={(e) => e.stopPropagation()}

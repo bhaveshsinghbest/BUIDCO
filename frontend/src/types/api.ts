@@ -66,6 +66,14 @@ export type TenderSubStage =
   | 'LoA Issued'
   | 'Agreement Signing'
   | 'Work Order Issued';
+/**
+ * Why a project left the active tender workflow (backend drizzle/0022).
+ *   'Work Order Issued' — tender completed and archived (Task 5).
+ *   'Re-tendered'       — tender abandoned for re-tendering (Task 6).
+ */
+export type TenderArchiveType = 'Work Order Issued' | 'Re-tendered';
+import type { LifecycleModule } from './preTender';
+export type { LifecycleModule } from './preTender';
 export type Priority = 'High' | 'Medium' | 'Low' | 'N/A';
 export type FundingSource =
   | 'Central - EAP'
@@ -198,7 +206,12 @@ export interface ResetPasswordPayload {
 export interface Lookups {
   districts: Array<{ districtId: number; districtName: string }>;
   sectors: Array<{ sectorId: number; sectorName: string }>;
-  schemes: Array<{ schemeId: number; schemeName: string }>;
+  /**
+   * `tenderDashboardOnly` — a scheme such as MMSVY whose projects are shown
+   * only in the Tender Dashboard. Leave such schemes out of filters and
+   * summaries anywhere else: they would always match nothing there.
+   */
+  schemes: Array<{ schemeId: number; schemeName: string; tenderDashboardOnly: boolean }>;
   /** Two regions: 'South Bihar' and 'North Bihar' (Phase B §6). */
   regions: Array<{ regionId: number; regionName: string }>;
   divisions: Array<{ divisionId: number; divisionName: string; regionId: number }>;
@@ -438,6 +451,27 @@ export interface ProjectListItem {
   nitNumber: string | null;
   /** NIT publication date (YYYY-MM-DD); pairs with nitNumber. */
   nitDate: string | null;
+  /*
+   * Tender archive record (backend drizzle/0022). All null while the project
+   * is in the active tender workflow; stamped together when it is archived
+   * after Work Order Issued or re-tendered.
+   */
+  tenderArchivedAt: string | null;
+  tenderArchiveType: TenderArchiveType | null;
+  /** Sub-stage the project was at when archived. */
+  tenderArchivedSubStage: TenderSubStage | null;
+  tenderArchiveRemarks: string | null;
+  tenderArchivedBy: number | null;
+  /** Username of whoever archived it (kept even if the account is removed). */
+  tenderArchivedByLabel: string | null;
+  /** YYYY-MM-DD — the record cannot be deleted before this date (2-year retention). */
+  tenderArchiveRetainUntil: string | null;
+  /**
+   * Pre-Tender → Tender lifecycle (backend drizzle/0023). TENDER = transferred
+   * from the Pre-Tender Dashboard (has a read-only Pre-Tender History).
+   * Optional only so older fixtures still type-check; the API always sends it.
+   */
+  lifecycleModule?: LifecycleModule;
   contractType: ContractType | null;
   /** @deprecated Soft-removed in Phase A; still returned for legacy round-trip. */
   workType: WorkType | null;

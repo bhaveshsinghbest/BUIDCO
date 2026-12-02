@@ -7,7 +7,7 @@
  * API layer.
  */
 
-import type { ProjectListItem, TenderSubStage } from '../../types/api';
+import type { ProjectListItem, TenderArchiveType, TenderSubStage } from '../../types/api';
 
 export const TENDER_SUB_STAGES: readonly TenderSubStage[] = [
   'NIT Published',
@@ -24,6 +24,36 @@ export const FIRST_TENDER_SUB_STAGE: TenderSubStage = 'NIT Published';
 export const FINAL_TENDER_SUB_STAGE: TenderSubStage = 'Work Order Issued';
 
 /**
+ * Sub-stages counted by "Cumulative Pending Projects" (bhaveshTask.md Task 3):
+ * everything before the contract is awarded. Mirrors the backend's
+ * pendingTenderSubStages.
+ */
+export const PENDING_TENDER_SUB_STAGES: readonly TenderSubStage[] = [
+  'NIT Published',
+  'Bid Submission (Open)',
+  'Technical Evaluation',
+  'Financial Evaluation',
+  'Approval Process',
+];
+
+/** How each archive type is described in the Archived tab. */
+export const TENDER_ARCHIVE_LABELS: Record<TenderArchiveType, string> = {
+  'Work Order Issued': 'Archived — Work Order Issued',
+  'Re-tendered': 'Re-tendered',
+};
+
+/**
+ * The pending projects, each counted once: a project has exactly one
+ * sub-stage, so concatenating the five buckets cannot double-count.
+ * Archived projects never reach the buckets (see bucketByTenderSubStage).
+ */
+export function pendingTenderProjects(
+  byStage: Map<TenderSubStage, ProjectListItem[]>,
+): ProjectListItem[] {
+  return PENDING_TENDER_SUB_STAGES.flatMap((stage) => byStage.get(stage) ?? []);
+}
+
+/**
  * Group a set of Tender-stage projects by their current sub-stage.
  * Returns a Map keyed by every sub-stage so callers can render KPI cards
  * with zero-count buckets without extra branching.
@@ -35,6 +65,10 @@ export function bucketByTenderSubStage(
   for (const stage of TENDER_SUB_STAGES) out.set(stage, []);
   for (const p of projects) {
     if (p.projectStageV2 !== 'Tender') continue;
+    // Archived / re-tendered projects are out of the active workflow. The
+    // API already leaves them out of the 'tender' scope; this keeps any
+    // other caller honest too.
+    if (p.tenderArchivedAt) continue;
     const stage = p.tenderSubStage ?? FIRST_TENDER_SUB_STAGE;
     const bucket = out.get(stage);
     if (bucket) bucket.push(p);

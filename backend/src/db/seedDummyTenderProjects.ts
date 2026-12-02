@@ -194,7 +194,7 @@ async function main(): Promise<void> {
 
     const targetSubStage = subStageFor(i);
     if (targetSubStage !== 'NIT Published') {
-      await updateProject(createdProject.projectId, { tenderSubStage: targetSubStage }, SEED_ACTOR);
+      await updateProject(createdProject.projectId, { tenderSubStage: targetSubStage }, SEED_ACTOR, null, { allowSubStageWrite: true });
     }
 
     process.stdout.write(`apply ${rest.projectName} [${targetSubStage}]\n`);

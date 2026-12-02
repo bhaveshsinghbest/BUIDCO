@@ -150,6 +150,17 @@ const envSchema = z.object({
     .default(3 * 1024 * 1024),
 
   /**
+   * Pre-Tender Dashboard documents (BOQ PDFs): absolute directory on this
+   * server; files are served only through short-lived signed links
+   * (lib/documentStorage.ts). Include it in server backups. Unset:
+   * `<working dir>/storage/pre-tender-documents` outside production; in
+   * production uploads answer 503 until it is set.
+   */
+  DOCUMENT_STORAGE_DIR: optionalString,
+  /** Largest accepted Pre-Tender document, in bytes (default 10 MB, max 50 MB). */
+  DOCUMENT_MAX_BYTES: z.coerce.number().int().positive().max(50 * 1024 * 1024).default(10 * 1024 * 1024),
+
+  /**
    * Optional translation fallback for Hindi search.
    *
    * OFF by default and deliberately so: the dictionary plus transliteration
@@ -209,6 +220,13 @@ const checkedEnvSchema = envSchema.superRefine((e, ctx) => {
       code: z.ZodIssueCode.custom,
       path: ['PHOTO_STORAGE_DIR'],
       message: 'PHOTO_STORAGE=local needs PHOTO_STORAGE_DIR set to an absolute directory path',
+    });
+  }
+  if (e.DOCUMENT_STORAGE_DIR && !isAbsolute(e.DOCUMENT_STORAGE_DIR)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['DOCUMENT_STORAGE_DIR'],
+      message: 'DOCUMENT_STORAGE_DIR must be an absolute directory path',
     });
   }
   if (e.PHOTO_STORAGE === 'uploadthing' && !e.UPLOADTHING_TOKEN) {

@@ -212,6 +212,7 @@ export function OmPage(): JSX.Element {
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          aria-label="Search project or agency"
           placeholder="Search project or agency…"
           className="ml-auto h-8 w-72 rounded border border-[#D1D5DB] px-3 text-[12.5px]"
         />

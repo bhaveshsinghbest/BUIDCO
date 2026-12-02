@@ -28,8 +28,8 @@ async function signIn(page: Page, username = 'demo_md'): Promise<void> {
 
 /** Open the Tender Dashboard and drill into the first populated sub-stage. */
 async function openDrillTable(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /Tender Dashboard/i }).first().click();
-  const dash = page.getByRole('dialog', { name: 'Tender Dashboard' });
+  await page.getByRole('button', { name: 'Tender Dashboard', exact: true }).first().click();
+  const dash = page.getByRole('dialog', { name: 'Tender Dashboard', exact: true });
   await expect(dash).toBeVisible();
   const buckets = dash.locator('button[aria-pressed]');
   const n = await buckets.count();
@@ -62,7 +62,7 @@ test.describe('Task 7 + 9 — table survives an empty filter result', () => {
     await signIn(page);
     await openDrillTable(page);
 
-    const dash = page.getByRole('dialog', { name: 'Tender Dashboard' });
+    const dash = page.getByRole('dialog', { name: 'Tender Dashboard', exact: true });
     const headerCount = await dash.locator('thead th').count();
     expect(headerCount).toBeGreaterThan(0);
 
@@ -270,7 +270,7 @@ test.describe('Task 8 — Current Sub-Stage highlight removed', () => {
     await signIn(page);
     await openDrillTable(page);
 
-    const dash = page.getByRole('dialog', { name: 'Tender Dashboard' });
+    const dash = page.getByRole('dialog', { name: 'Tender Dashboard', exact: true });
     const idx = await dash.evaluate((root) =>
       Array.from(root.querySelectorAll('thead th')).findIndex((th) =>
         (th.textContent || '').includes('Current Sub-Stage'),

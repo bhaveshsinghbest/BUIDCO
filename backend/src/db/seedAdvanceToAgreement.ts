@@ -74,7 +74,7 @@ async function main(): Promise<void> {
       process.stdout.write(`skip (already at or past LoA Issued): ${name}\n`);
       continue;
     }
-    await updateProject(row.projectId, { tenderSubStage: LOA_ISSUED }, SEED_ACTOR);
+    await updateProject(row.projectId, { tenderSubStage: LOA_ISSUED }, SEED_ACTOR, null, { allowSubStageWrite: true });
     process.stdout.write(`advanced ${row.tenderSubStage ?? '(none)'} -> LoA Issued: ${name}\n`);
   }
 

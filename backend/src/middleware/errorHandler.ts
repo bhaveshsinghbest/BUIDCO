@@ -98,6 +98,23 @@ function asPgClientError(
         return { status: 400, code: 'VALUE_TOO_LONG', message: 'A text value is too long' };
       case '22P02':
         return { status: 400, code: 'INVALID_VALUE', message: 'A value has the wrong format' };
+      // Raised by trg_project_archive_retention (drizzle/0022). The services
+      // check first and answer with the project's name; this covers any
+      // delete path that reaches the trigger without that check.
+      case 'BUA01':
+        return {
+          status: 409,
+          code: 'ARCHIVE_RETENTION_ACTIVE',
+          message: 'An archived tender record is within its 2-year retention period and cannot be deleted yet',
+        };
+      // Raised by the Pre-Tender immutability triggers (drizzle/0023): stage
+      // history and uploaded documents are permanent records.
+      case 'BUA02':
+        return {
+          status: 409,
+          code: 'PRE_TENDER_RECORD_IMMUTABLE',
+          message: 'Pre-Tender history and documents are permanent records and cannot be changed or deleted',
+        };
       default:
         return null;
     }

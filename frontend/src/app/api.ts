@@ -26,6 +26,7 @@ export const TAG_TYPES = [
   'GeoPhoto',
   'User',
   'Audit',
+  'PreTender',
 ] as const;
 export type TagType = (typeof TAG_TYPES)[number];
 

@@ -1,3 +1,4 @@
+import type { FetchBaseQueryError } from '@reduxjs/toolkit/query/react';
 import { api } from '../api';
 import type {
   CursorPage,
@@ -7,18 +8,47 @@ import type {
   ProjectDetail,
   ProjectListItem,
   ProjectUpsertPayload,
+  TenderArchiveType,
   TenderSubStage,
 } from '../../types/api';
 
 export interface TenderTransferPayload {
   projectIds: string[];
   direction: 'next' | 'prev';
+  /** The sub-stage on screen; the server skips projects that already moved. */
+  fromSubStage?: TenderSubStage;
 }
 
 export interface TenderTransferResponse {
   moved: Array<{ projectId: string; from: TenderSubStage; to: TenderSubStage }>;
   skipped: Array<{ projectId: string; reason: string }>;
 }
+
+/**
+ * bhaveshTask.md Tasks 4-6. `archive` = tender completed (Work Order Issued
+ * only); `retender` = tender abandoned (any sub-stage, reason required).
+ */
+export interface TenderArchivePayload {
+  projectIds: string[];
+  action: 'archive' | 'retender';
+  remarks?: string;
+}
+
+export interface TenderArchiveResponse {
+  archived: Array<{ projectId: string; type: TenderArchiveType; subStage: TenderSubStage }>;
+  skipped: Array<{ projectId: string; reason: string }>;
+}
+
+/**
+ * Which projects /projects returns (backend listProjectsQuery.scope):
+ *   portfolio       default — everything except Tender-Dashboard-only (MMSVY) projects
+ *   tender          the Tender Dashboard's active workflow, MMSVY included, archived excluded
+ *   tender-archive  archived / re-tendered projects
+ */
+export type ProjectListScope = 'portfolio' | 'tender' | 'tender-archive';
+
+/** The Tender Dashboard reads its whole set; this caps a runaway paging loop. */
+const TENDER_LIST_MAX_PAGES = 50;
 
 export interface UpdateProjectNitPayload {
   projectId: string;
@@ -41,6 +71,7 @@ export interface ListProjectsQuery {
   sectorId?: number;
   schemeId?: number;
   search?: string;
+  scope?: ProjectListScope;
 }
 
 export const projectsApi = api.injectEndpoints({
@@ -56,6 +87,37 @@ export const projectsApi = api.injectEndpoints({
               { type: 'ProjectList' as const, id: 'LIST' },
             ]
           : [{ type: 'ProjectList' as const, id: 'LIST' }],
+    }),
+
+    /**
+     * Every project in a Tender Dashboard scope, across all pages.
+     *
+     * The API pages at 100 rows. The dashboard used to ask for a single page
+     * of 100, so once more than 100 projects were in tender the extra ones
+     * silently vanished from every count and stage. This walks the cursor
+     * until the server says there is no more.
+     */
+    listTenderProjects: build.query<ProjectListItem[], { scope: 'tender' | 'tender-archive' }>({
+      async queryFn(arg, _api, _extra, baseQuery) {
+        const items: ProjectListItem[] = [];
+        let cursor: string | null = null;
+        for (let page = 0; page < TENDER_LIST_MAX_PAGES; page++) {
+          const res = await baseQuery({
+            url: 'projects',
+            params: { scope: arg.scope, limit: 100, ...(cursor ? { cursor } : {}) },
+          });
+          if (res.error) return { error: res.error as FetchBaseQueryError };
+          const data = res.data as CursorPage<ProjectListItem>;
+          items.push(...data.items);
+          cursor = data.nextCursor;
+          if (!cursor) break;
+        }
+        return { data: items };
+      },
+      providesTags: (result) => [
+        ...(result ?? []).map((p) => ({ type: 'Project', id: p.projectId }) as const),
+        { type: 'ProjectList' as const, id: 'LIST' },
+      ],
     }),
 
     getProject: build.query<ProjectDetail, string>({
@@ -143,6 +205,23 @@ export const projectsApi = api.injectEndpoints({
     }),
 
     /**
+     * bhaveshTask.md Tasks 4-6 — archive (after Work Order Issued) or
+     * re-tender. Like transferTender, rows that cannot be archived come back
+     * in `skipped` with a reason instead of failing the whole request.
+     */
+    archiveTender: build.mutation<TenderArchiveResponse, TenderArchivePayload>({
+      query: (body) => ({ url: 'projects/tender-archive', method: 'POST', body }),
+      invalidatesTags: (res) => {
+        const tags: Array<{ type: 'Project'; id: string } | { type: 'ProjectList'; id: 'LIST' } | 'Audit'> = [
+          { type: 'ProjectList', id: 'LIST' },
+          'Audit',
+        ];
+        for (const a of res?.archived ?? []) tags.push({ type: 'Project', id: a.projectId });
+        return tags;
+      },
+    }),
+
+    /**
      * NIT_addition_instructions.md §1 — update NIT Number + NIT Date for
      * a project. Backend rejects unless the project is at Tender / NIT
      * Published; the UI only surfaces this control in that view.
@@ -166,6 +245,8 @@ export const projectsApi = api.injectEndpoints({
 export const {
   useListProjectsQuery,
   useLazyListProjectsQuery,
+  useListTenderProjectsQuery,
+  useArchiveTenderMutation,
   useGetProjectQuery,
   useCreateProjectMutation,
   useImportProjectsMutation,

@@ -19,6 +19,11 @@
  *   - The router pulls `sessionDivisionId(req)` from the JWT and passes
  *     it in on every call. Guarantee: PDs cannot broaden scope even if
  *     they call the endpoint directly.
+ *
+ * Tender-Dashboard-only schemes (drizzle/0022, MMSVY): projects in a scheme
+ * flagged `tender_dashboard_only` are not part of the portfolio. The views
+ * exclude them via `is_portfolio_project()`, and every inline PD query
+ * below applies the same predicate so the two paths cannot disagree.
  */
 
 import { desc, sql } from 'drizzle-orm';
@@ -114,6 +119,7 @@ export async function getOverviewKpis(divisionId: number | null = null): Promise
     FROM project p
     JOIN v_project_effective_physical ep ON ep.project_id = p.project_id
     WHERE p.division_id = ${divisionId}
+      AND is_portfolio_project(p.project_id)
   `) as unknown as Rows<{
     total: number; completed: number; in_progress: number; delayed: number;
     on_hold: number; not_started: number;
@@ -163,6 +169,7 @@ export async function getScheduleVsActual(
       COUNT(*) FILTER (WHERE scheduled_progress_pct > 0)                                AS projects_with_schedule
     FROM project
     WHERE division_id = ${divisionId}
+      AND is_portfolio_project(project_id)
   `) as unknown as Rows<{ avg_scheduled_pct_raw: string | null; projects_with_schedule: number }>;
   const r = result.rows[0];
   const rawScheduled = toNumberOrNull(r?.avg_scheduled_pct_raw ?? null);
@@ -199,6 +206,7 @@ export async function getStageBuckets(divisionId: number | null = null): Promise
            ROUND(SUM(COALESCE(aa_amount_cr, 0)), 2)    AS total_aa_cr
     FROM project
     WHERE division_id = ${divisionId}
+      AND is_portfolio_project(project_id)
     GROUP BY COALESCE(project_stage_v2, 'Other')::text
   `) as unknown as Rows<{ stage: string; project_count: number; total_aa_cr: string | null }>;
   return result.rows.map((r) => ({
@@ -235,6 +243,7 @@ export async function getWorkTypeCounts(
       COUNT(*) FILTER (WHERE work_type = 'Pre-Monsoon' AND priority = 'High')      AS pre_monsoon_critical
     FROM project
     WHERE division_id = ${divisionId}
+      AND is_portfolio_project(project_id)
   `) as unknown as Rows<{
     tender_works: number; tender_services: number; pre_monsoon: number; pre_monsoon_critical: number;
   }>;
@@ -280,6 +289,7 @@ export async function getFinancialSecurities(
       COUNT(*) FILTER (WHERE pbg_expiry_date IS NOT NULL AND pbg_expiry_date < CURRENT_DATE) AS pbg_expired_count
     FROM project
     WHERE division_id = ${divisionId}
+      AND is_portfolio_project(project_id)
   `) as unknown as Rows<{
     total_mob_advance_cr: string | null; total_advance_outstanding_cr: string | null;
     total_retention_cr: string | null; total_pbg_cr: string | null; total_emd_cr: string | null;
@@ -330,6 +340,7 @@ export async function getPbgExpiryAlerts(
     WHERE pbg_expiry_date IS NOT NULL
       AND (pbg_expiry_date - CURRENT_DATE) BETWEEN 0 AND 30
       AND division_id = ${divisionId}
+      AND is_portfolio_project(project_id)
     ORDER BY days_left
   `) as unknown as Rows<{
     project_id: string; project_name: string | null; district_id: number | null;
@@ -384,6 +395,7 @@ export async function getInsuranceExpiryAlerts(
     WHERE insurance_expiry_date IS NOT NULL
       AND (insurance_expiry_date - CURRENT_DATE) BETWEEN 0 AND 30
       AND division_id = ${divisionId}
+      AND is_portfolio_project(project_id)
     ORDER BY days_left
   `) as unknown as Rows<{
     project_id: string; project_name: string | null; district_id: number | null;
@@ -452,6 +464,7 @@ async function fetchOmRowsScoped(
     FROM v_om_status o
     JOIN project p ON p.project_id = o.project_id
     WHERE p.division_id = ${divisionId}
+      AND is_portfolio_project(p.project_id)
     ${onlyExpiringSoon ? sql`AND o.status = 'Expiring Soon'` : sql``}
     ${onlyExpiringSoon ? sql`ORDER BY o.days_left` : sql``}
   `) as unknown as Rows<{
@@ -531,7 +544,7 @@ export async function getSchemeChart(
       COALESCE(SUM(p.financial_progress_cr) FILTER (WHERE p.division_id = ${divisionId}), 0) :: NUMERIC(14, 2)  AS total_financial_cr
     FROM scheme s
     LEFT JOIN project_scheme ps ON ps.scheme_id = s.scheme_id
-    LEFT JOIN project p ON p.project_id = ps.project_id
+    LEFT JOIN project p ON p.project_id = ps.project_id AND is_portfolio_project(p.project_id)
     LEFT JOIN v_project_effective_physical ep ON ep.project_id = p.project_id
     GROUP BY s.scheme_id, s.scheme_name
     HAVING COUNT(ps.project_id) FILTER (WHERE p.division_id = ${divisionId}) > 0
@@ -567,6 +580,7 @@ export async function getStatusDonut(
     SELECT status, COUNT(*) AS project_count
     FROM project
     WHERE division_id = ${divisionId}
+      AND is_portfolio_project(project_id)
     GROUP BY status
   `) as unknown as Rows<{ status: string; project_count: number }>;
   return result.rows.map((r) => ({
@@ -606,7 +620,7 @@ export async function getSchemeSummary(
            COUNT(*) FILTER (WHERE p.status = 'Delayed'     AND p.division_id = ${divisionId})    AS delayed
     FROM scheme s
     LEFT JOIN project_scheme ps ON ps.scheme_id = s.scheme_id
-    LEFT JOIN project p ON p.project_id = ps.project_id
+    LEFT JOIN project p ON p.project_id = ps.project_id AND is_portfolio_project(p.project_id)
     GROUP BY s.scheme_id, s.scheme_name
     HAVING COUNT(ps.project_id) FILTER (WHERE p.division_id = ${divisionId}) > 0
   `) as unknown as Rows<{
@@ -680,7 +694,9 @@ export async function getSchemeKpiSummary(
     FROM scheme s
     LEFT JOIN project_scheme ps                ON ps.scheme_id = s.scheme_id
     LEFT JOIN project p                        ON p.project_id  = ps.project_id
+                                              AND is_portfolio_project(p.project_id)
     LEFT JOIN v_project_effective_physical ep  ON ep.project_id = p.project_id
+    WHERE NOT s.tender_dashboard_only
     GROUP BY s.scheme_id, s.scheme_name
   `) as unknown as Rows<{
     scheme_id: number; scheme_name: string;
@@ -736,7 +752,7 @@ export async function getSectorSummary(
            COUNT(*) FILTER (WHERE p.status = 'In Progress' AND p.division_id = ${divisionId})       AS in_progress,
            COUNT(*) FILTER (WHERE p.status = 'Delayed'     AND p.division_id = ${divisionId})       AS delayed
     FROM sector sec
-    LEFT JOIN project p ON p.sector_id = sec.sector_id
+    LEFT JOIN project p ON p.sector_id = sec.sector_id AND is_portfolio_project(p.project_id)
     GROUP BY sec.sector_id, sec.sector_name
     HAVING COUNT(p.project_id) FILTER (WHERE p.division_id = ${divisionId}) > 0
   `) as unknown as Rows<{
@@ -787,7 +803,7 @@ export async function getDistrictSummary(
            ROUND(COUNT(*) FILTER (WHERE p.status = 'Completed' AND p.division_id = ${divisionId})::NUMERIC
                  / NULLIF(COUNT(p.project_id) FILTER (WHERE p.division_id = ${divisionId}), 0) * 100, 0) AS completion_rate_pct
     FROM district d
-    LEFT JOIN project p ON p.district_id = d.district_id
+    LEFT JOIN project p ON p.district_id = d.district_id AND is_portfolio_project(p.project_id)
     GROUP BY d.district_id, d.district_name
     HAVING COUNT(p.project_id) FILTER (WHERE p.division_id = ${divisionId}) > 0
     ORDER BY total DESC
@@ -905,6 +921,7 @@ export async function getRegionSummary(
     FROM region r
     JOIN division dv ON dv.region_id = r.region_id
     LEFT JOIN project p ON p.division_id = dv.division_id AND p.division_id = ${divisionId}
+                        AND is_portfolio_project(p.project_id)
     WHERE dv.division_id = ${divisionId}
     GROUP BY r.region_id, r.region_name
   `) as unknown as Rows<{

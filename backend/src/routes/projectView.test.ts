@@ -39,6 +39,12 @@ const PROJECT_DATA_ENDPOINTS: Array<[method: 'get' | 'post', path: string]> = [
   ['get', '/api/pre-monsoon'],
   ['get', '/api/audit'],
   ['post', '/api/projects'],
+  // Pre-Tender Dashboard (drizzle/0023).
+  ['get', '/api/pre-tender/projects'],
+  ['post', '/api/pre-tender/projects'],
+  ['post', '/api/pre-tender/transfer'],
+  ['post', '/api/pre-tender/transfer-to-tender'],
+  ['get', `/api/pre-tender/projects/${PROJECT}/history`],
 ];
 
 function bearerFor(role: 'MD' | 'Admin' | 'PD' | 'Viewer'): string {

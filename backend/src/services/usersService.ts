@@ -1,9 +1,9 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { userRoles, type UserRole } from '../db/enums.js';
 import type { AppUser } from '../db/schema.js';
-import { appUser, auditLog, passwordResetRequest, userDivision } from '../db/schema.js';
+import { appUser, auditLog, passwordResetRequest, refreshToken, userDivision } from '../db/schema.js';
 import { recordAudit, type AuditActor, type DbExecutor } from '../lib/audit.js';
 import { diffAppUser } from '../lib/auditLabels.js';
 import { canSeeContactDetails } from '../lib/contactPrivacy.js';
@@ -348,6 +348,19 @@ export async function updateUser(
     if (input.divisions !== undefined) {
       before.divisions = preDivisions;
       after.divisions  = postDivisions;
+    }
+
+    // A change to the credentials or to the scope of access ends the user's
+    // sessions at once (QA-02, QA-03). Without this an administrator's
+    // password reset left an attacker signed in, and a PD removed from a
+    // division kept seeing it (refresh carried the old division forward).
+    const removedDivision = preDivisions.some((d) => !postDivisions.includes(d));
+    const roleChanged = patch.role !== undefined && patch.role !== pre.role;
+    if (input.password !== undefined || input.isActive === false || roleChanged || removedDivision) {
+      await tx
+        .update(refreshToken)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(refreshToken.userId, userId), isNull(refreshToken.revokedAt)));
     }
 
     const changes = diffAppUser(before, after);

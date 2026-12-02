@@ -14,6 +14,7 @@ import { StatusBadge } from '../projects/StatusBadge';
 import type { FundsUcEntry, Lookups, ProjectDetail, ProjectListItem } from '../../types/api';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { remarkStyleOf } from '../../lib/remarkTone';
+import { portfolioSchemes } from '../../lib/schemes';
 import { cn } from '../../lib/utils';
 import { formatCurrencyCr, formatDate, formatPercent } from '../../lib/formatters';
 import { downloadProjectPdf, downloadProjectPptx } from '../../lib/mdProjectExport';
@@ -1606,7 +1607,8 @@ function FilterRow({
   onClearAll: () => void;
   hasAnyFilter: boolean;
 }): JSX.Element {
-  const schemes   = lookups?.schemes   ?? [];
+  // Tender-Dashboard-only schemes (MMSVY) have no projects in this view.
+  const schemes   = portfolioSchemes(lookups);
   const sectors   = lookups?.sectors   ?? [];
   const divisions = lookups?.divisions ?? [];
   return (
@@ -1765,6 +1767,7 @@ function FieldPickerPanel({
           ref={searchRef}
           value={searchValue}
           onChange={(e) => onSearch(e.target.value)}
+          aria-label="Search"
           placeholder="Search…"
           className="w-full rounded-lg border border-[#D1D5DB] bg-white px-3 py-1.5 text-[12px] text-[#111827] outline-none placeholder:text-[#9CA3AF] focus:border-[#93C5FD] focus:ring-1 focus:ring-[#93C5FD]"
         />

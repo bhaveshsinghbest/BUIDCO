@@ -322,7 +322,7 @@ async function main(): Promise<void> {
       // default: it is what stamps `last_updated`, and the Tender table has a
       // "Last Updated" column that would otherwise read blank for those rows.
       const subStage = SUB_STAGES[seq % SUB_STAGES.length]!;
-      await updateProject(createdProject.projectId, { tenderSubStage: subStage }, SEED_ACTOR);
+      await updateProject(createdProject.projectId, { tenderSubStage: subStage }, SEED_ACTOR, null, { allowSubStageWrite: true });
 
       process.stdout.write(
         `apply ${projectName} [${cat.bucket}, ${readable}, ${subStage}, ${sch.schemeName}]\n`,

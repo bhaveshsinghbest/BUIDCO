@@ -15,7 +15,7 @@ Take a database backup (`pg_dump`) before applying migrations to any shared or p
 
 ## Sequence
 
-`0000_baseline.sql` → `0017_cos_eot_division.sql`, then `0019_funds_flow_uc_fields.sql`, `0020_refresh_token_session.sql`, `0021_rate_limit_counter.sql`.
+`0000_baseline.sql` → `0017_cos_eot_division.sql`, then `0019_funds_flow_uc_fields.sql`, `0020_refresh_token_session.sql`, `0021_rate_limit_counter.sql`, `0022_mmsvy_tender_archive.sql`, `0023_pre_tender_dashboard.sql`.
 
 ## Migration 0018 is intentionally absent
 
@@ -38,6 +38,27 @@ What a DBA may see:
 |---|---|---|
 | `0020_refresh_token_session.sql` | Adds `session_id` and `session_started_at` to `refresh_token`, plus a partial index. Access tokens are bound to a live session, so logout, a password reset or the absolute session limit ends access immediately. Additive; existing sessions are adopted on their next refresh. | S-15 |
 | `0021_rate_limit_counter.sql` | Creates `rate_limit_counter`, used when `RATE_LIMIT_STORE=postgres` so login limits are shared by all API instances without a third-party service. Additive. | S-14 |
+
+## Tender Dashboard: MMSVY, archive and re-tender (November 2026)
+
+`0022_mmsvy_tender_archive.sql` — additive; no existing value changes.
+
+- Adds `scheme.tender_dashboard_only` and the scheme **Mukhyamantri Samagra Shahri Vikas Yojana (MMSVY)** with the flag set. Projects in such a scheme appear only in the Tender Dashboard.
+- Adds the SQL function `is_portfolio_project(project_id)` and re-creates every portfolio view (`v_overview_kpis`, scheme / sector / district / division / region summaries, alerts, O&M, CoS/EoT, delay, gaps, management actions) with it. Column lists are unchanged, so `CREATE OR REPLACE VIEW` applies in place.
+- Adds the `project.tender_archive_*` columns (archived at, type `Work Order Issued` / `Re-tendered`, sub-stage at archiving, reason, user, retain-until) with an all-or-nothing CHECK.
+- Adds trigger `trg_project_archive_retention`: an archived project cannot be deleted until `tender_archive_retain_until` (2 years after archiving) has passed. It raises SQLSTATE `BUA01`, which the API answers with HTTP 409. A DBA who must purge a record early runs the DELETE in a transaction after `SET LOCAL buidco.allow_archive_purge = 'on';`.
+
+Demo data for MMSVY (development only): `npm run db:seed-mmsvy-tender`.
+
+## Pre-Tender Dashboard (December 2026)
+
+`0023_pre_tender_dashboard.sql` — additive; no existing value changes.
+
+- Adds `project.lifecycle_module` (`LEGACY` | `PRE_TENDER` | `TENDER`). Every existing project becomes `LEGACY` through the column default and is untouched. A CHECK keeps a `PRE_TENDER` project at Project Stage `Pre-Tender`; "Transfer to Tender Dashboard" moves it to `TENDER` / `Tender` / `NIT Published` in one statement (same record, no copy).
+- Adds `pre_tender_workflow` (current stage of six, date entered, every stage's fields, transfer stamp), `pre_tender_stage_history` (append-only) and `pre_tender_document` (versioned BOQ PDFs).
+- Adds trigger function `protect_pre_tender_record()`: history and documents cannot be edited or deleted (only `is_current` may flip to `FALSE` for a newer version); deleting the project still cascades. Raises SQLSTATE `BUA02` → HTTP 409.
+
+Before deploying: take a `pg_dump`, apply the migration before starting the new API build, and set `DOCUMENT_STORAGE_DIR` to an absolute directory included in server backups (BOQ uploads answer 503 in production until it is set).
 
 ## Marking the production database
 

@@ -5,11 +5,13 @@ import type { Project } from '../db/schema.js';
 import { recordAudit, type AuditActor, type DbExecutor } from '../lib/audit.js';
 import { diffProject } from '../lib/auditLabels.js';
 import { HttpError } from '../middleware/errorHandler.js';
+import { assertNoRetainedArchives } from './projectsService.js';
 
 export interface LookupsResponse {
   districts: Array<{ districtId: number; districtName: string }>;
   sectors: Array<{ sectorId: number; sectorName: string }>;
-  schemes: Array<{ schemeId: number; schemeName: string }>;
+  /** tenderDashboardOnly — MMSVY-style scheme whose projects appear only in the Tender Dashboard (drizzle/0022). */
+  schemes: Array<{ schemeId: number; schemeName: string; tenderDashboardOnly: boolean }>;
   regions: Array<{ regionId: number; regionName: string }>;
   divisions: Array<{ divisionId: number; divisionName: string; regionId: number }>;
 }
@@ -47,7 +49,9 @@ export async function createSector(sectorName: string): Promise<{ sectorId: numb
 }
 
 /** Task 4 (bhaveshTask.md) — same reasoning as createSector above. */
-export async function createScheme(schemeName: string): Promise<{ schemeId: number; schemeName: string }> {
+export async function createScheme(
+  schemeName: string,
+): Promise<{ schemeId: number; schemeName: string; tenderDashboardOnly: boolean }> {
   return db.transaction(async (tx) => {
     const [existing] = await tx
       .select()
@@ -125,6 +129,9 @@ export async function deleteSector(sectorId: number, actor: AuditActor): Promise
     // does (projectsService.deleteProject). These cascade deletes used to
     // leave no trace at all in the Audit Trail.
     const doomed = await tx.select().from(project).where(eq(project.sectorId, sectorId));
+    // Archived tender records are kept for 2 years (drizzle/0022); refuse the
+    // whole delete up front rather than half-way through the cascade.
+    await assertNoRetainedArchives(tx, doomed);
     await auditProjectDeletes(tx, doomed, actor);
 
     const deleted = await tx.execute(
@@ -173,6 +180,9 @@ export async function deleteScheme(schemeId: number, actor: AuditActor): Promise
     const schemesOf = (id: string) => links.filter((l) => l.projectId === id).map((l) => l.schemeId);
     const exclusive = members.filter((m) => schemesOf(m.projectId).every((s) => s === schemeId));
     const shared = members.filter((m) => !exclusive.includes(m));
+    // Same 2-year archive retention as deleteSector — only the projects that
+    // would actually be deleted matter; unlinked ones survive.
+    await assertNoRetainedArchives(tx, exclusive);
     await auditProjectDeletes(tx, exclusive, actor, schemesOf);
     for (const p of shared) {
       const before = schemesOf(p.projectId);

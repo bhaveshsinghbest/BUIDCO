@@ -147,6 +147,7 @@ export function GeoTaggingSection({
             <input
               ref={fileInputRef}
               type="file"
+              aria-label="Upload photo from device"
               accept="image/jpeg,image/png,image/webp"
               multiple
               onChange={(e) => void handleFilesSelected(e.target.files)}
@@ -172,12 +173,14 @@ export function GeoTaggingSection({
             <input
               value={url}
               onChange={(e) => setUrl(e.target.value)}
+              aria-label="Photo link"
               placeholder="https://…  or paste Maps/Drive/WhatsApp link"
               className="h-9 rounded border border-[#D1D5DB] bg-white px-3 text-[13px]"
             />
             <input
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
+              aria-label="Photo caption"
               placeholder="Caption (optional)"
               className="h-9 rounded border border-[#D1D5DB] bg-white px-3 text-[13px]"
             />

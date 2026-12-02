@@ -4,6 +4,7 @@ import { useAppSelector } from '../../app/hooks';
 import { selectCurrentUser } from '../../features/auth/authSlice';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { portfolioSchemes } from '../../lib/schemes';
 import { cn } from '../../lib/utils';
 import type { ProjectFilters } from '../../hooks/useProjectFilters';
 
@@ -171,9 +172,9 @@ export function ProjectsFilterBar({
           label="Scheme"
           value={filters.schemeId}
           onChange={(v) => setFilter('schemeId', v)}
-          options={
-            lookups?.schemes.map((s) => ({ value: String(s.schemeId), label: s.schemeName })) ?? []
-          }
+          // MMSVY (Tender-Dashboard-only) projects are never listed here, so
+          // its scheme is not offered as a filter.
+          options={portfolioSchemes(lookups).map((s) => ({ value: String(s.schemeId), label: s.schemeName }))}
           compact
         />
         <div className="flex w-full items-center justify-between gap-2 sm:ml-auto sm:w-auto sm:justify-end">

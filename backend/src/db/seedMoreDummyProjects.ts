@@ -200,13 +200,13 @@ async function main(): Promise<void> {
     const createdProject = await createProject(input, SEED_ACTOR);
 
     if (spec.advanceToStage) {
-      await updateProject(createdProject.projectId, { tenderSubStage: FINAL_TENDER_SUB_STAGE }, SEED_ACTOR);
+      await updateProject(createdProject.projectId, { tenderSubStage: FINAL_TENDER_SUB_STAGE }, SEED_ACTOR, null, { allowSubStageWrite: true });
       await updateProject(createdProject.projectId, { projectStageV2: 'Construction' }, SEED_ACTOR);
       if (spec.advanceToStage === 'O&M') {
         await updateProject(createdProject.projectId, { projectStageV2: 'O&M' }, SEED_ACTOR);
       }
     } else if (spec.tenderSubStage && spec.tenderSubStage !== 'NIT Published') {
-      await updateProject(createdProject.projectId, { tenderSubStage: spec.tenderSubStage }, SEED_ACTOR);
+      await updateProject(createdProject.projectId, { tenderSubStage: spec.tenderSubStage }, SEED_ACTOR, null, { allowSubStageWrite: true });
     }
 
     process.stdout.write(`created ${spec.projectName} [${spec.advanceToStage ?? spec.tenderSubStage ?? 'NIT Published'}, ${spec.status}]\n`);

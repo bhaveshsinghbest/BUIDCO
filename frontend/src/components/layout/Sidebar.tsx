@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckSquare,
+  ClipboardCheck,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -70,11 +71,18 @@ interface Props {
   /** True while the Tender Dashboard panel is open. It has no route of its
    *  own, so the router cannot derive this — AppShell owns the state. */
   tenderOpen: boolean;
+  /** Opens the Pre-Tender Dashboard panel (listed directly above Tender). */
+  onOpenPreTenderDashboard: () => void;
+  /** True while the Pre-Tender Dashboard panel is open (same reason as tenderOpen). */
+  preTenderOpen: boolean;
 }
 
 export function Sidebar({
   collapsed, onToggleCollapsed, mobileOpen, onCloseMobile, onOpenTenderDashboard, tenderOpen,
+  onOpenPreTenderDashboard, preTenderOpen,
 }: Props): JSX.Element {
+  // Either dashboard panel owns "current" while open (neither has a route).
+  const panelOpen = tenderOpen || preTenderOpen;
   const currentUser = useAppSelector(selectCurrentUser);
   const role = currentUser?.role;
   // Every primary item shows project information (S-03).
@@ -184,7 +192,7 @@ export function Sidebar({
                   // items highlighted at once and no clear answer to "where
                   // am I?". While the panel is open it owns the current
                   // state, and the route link steps back.
-                  forceInactive={tenderOpen}
+                  forceInactive={panelOpen}
                 />
               </li>
             ))}
@@ -204,6 +212,23 @@ export function Sidebar({
             )}
           />
           <ul className="flex flex-col gap-0.5 px-2">
+            {canViewProjects ? (
+              <li>
+                {/* Pre-Tender Dashboard sits immediately above Tender: projects
+                    move from it to the Tender Dashboard at NIT Published
+                    (bhaveshTask.md). */}
+                <SidebarButton
+                  label="Pre-Tender Dashboard"
+                  Icon={ClipboardCheck}
+                  collapsed={collapsed}
+                  active={preTenderOpen}
+                  onClick={() => {
+                    onCloseMobile();
+                    onOpenPreTenderDashboard();
+                  }}
+                />
+              </li>
+            ) : null}
             {canViewProjects ? (
               <li>
                 <SidebarButton
@@ -227,7 +252,7 @@ export function Sidebar({
                   collapsed={collapsed}
                   end={false}
                   onNavigate={onCloseMobile}
-                  forceInactive={tenderOpen}
+                  forceInactive={panelOpen}
                 />
               </li>
             </RoleGate>

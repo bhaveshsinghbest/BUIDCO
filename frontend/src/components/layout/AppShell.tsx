@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
 import { BUIDCO_LOGO_URI } from '../../assets/buidcoLogo';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { useLogoutMutation } from '../../app/api/authApi';
@@ -9,7 +9,9 @@ import {
   selectShowMdBriefing,
 } from '../../features/auth/authSlice';
 import { useInactivityLogout } from '../../hooks/useInactivityLogout';
+import { useOnNavigation } from '../../hooks/useOnNavigation';
 import { MdSchemeSummaryModal } from '../md/MdSchemeSummaryModal';
+import { PreTenderDashboardModal } from '../preTender/PreTenderDashboardModal';
 import { TenderDashboardModal } from '../tender/TenderDashboardModal';
 import { Sidebar } from './Sidebar';
 import { TopNav } from './TopNav';
@@ -35,19 +37,27 @@ export function AppShell(): JSX.Element {
   const [collapsed, setCollapsed] = useState<boolean>(() => loadCollapsed());
   const [mobileOpen, setMobileOpen] = useState<boolean>(false);
   const [tenderOpen, setTenderOpen] = useState<boolean>(false);
-  const location = useLocation();
-
-  // Auto-close the mobile drawer whenever the user navigates. On desktop the
-  // NavLink's onClick would still fire onCloseMobile but no drawer is open,
-  // so this is a defence-in-depth for programmatic navigation (e.g. redirects).
-  useEffect(() => {
-    setMobileOpen(false);
-    // The Tender Dashboard now docks beside the sidebar rather than covering
-    // it, so its nav links are clickable while it is open. Close it on
-    // navigation — otherwise the user would land on the new section with the
-    // dashboard still parked over it.
+  // Pre-Tender Dashboard — same docked-panel model as Tender; only one of the
+  // two is open at a time, so switching between them is a single click.
+  const [preTenderOpen, setPreTenderOpen] = useState<boolean>(false);
+  const openTender = useCallback((): void => {
+    setPreTenderOpen(false);
+    setTenderOpen(true);
+  }, []);
+  const openPreTender = useCallback((): void => {
     setTenderOpen(false);
-  }, [location.pathname]);
+    setPreTenderOpen(true);
+  }, []);
+  // The dashboard panels have no route, so navigating is what dismisses them —
+  // including a link to the page already underneath (Overview while on "/").
+  // Otherwise the user would stay behind a panel docked over the section they
+  // asked for. Closes the mobile drawer too.
+  const closeOverlays = useCallback((): void => {
+    setMobileOpen(false);
+    setTenderOpen(false);
+    setPreTenderOpen(false);
+  }, []);
+  useOnNavigation(closeOverlays);
 
   // Session ends after a full hour with no interaction — and only then.
   // Mounted here rather than in App so the timer exists exactly as long as
@@ -107,6 +117,14 @@ export function AppShell(): JSX.Element {
         '--topnav-h': `${topNavH}px`,
       } as React.CSSProperties}
     >
+      {/* Keyboard users can jump past the header and navigation (QA-14).
+          Visible only while it has focus. */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded focus:bg-[#1E3A5F] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+      >
+        Skip to main content
+      </a>
       {/* Faded BUIDCO watermark — same pattern as the reference JSX. */}
       <div
         aria-hidden
@@ -123,6 +141,7 @@ export function AppShell(): JSX.Element {
             // than sliding it open behind the panel where nothing appears to
             // happen. On desktop the two coexist and this never fires.
             setTenderOpen(false);
+            setPreTenderOpen(false);
             setMobileOpen(true);
           }}
         />
@@ -132,10 +151,12 @@ export function AppShell(): JSX.Element {
             onToggleCollapsed={toggleCollapsed}
             mobileOpen={mobileOpen}
             onCloseMobile={() => setMobileOpen(false)}
-            onOpenTenderDashboard={() => setTenderOpen(true)}
+            onOpenTenderDashboard={openTender}
             tenderOpen={tenderOpen}
+            onOpenPreTenderDashboard={openPreTender}
+            preTenderOpen={preTenderOpen}
           />
-          <main className="min-w-0 flex-1 px-3 py-4 sm:px-4 sm:py-6">
+          <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-3 py-4 focus:outline-none sm:px-4 sm:py-6">
             <div className="mx-auto max-w-[1400px]">
               <Outlet />
             </div>
@@ -145,6 +166,10 @@ export function AppShell(): JSX.Element {
       <MdSchemeSummaryModal
         open={showMdBriefing}
         onClose={() => dispatch(dismissMdBriefing())}
+      />
+      <PreTenderDashboardModal
+        open={preTenderOpen}
+        onClose={() => setPreTenderOpen(false)}
       />
       <TenderDashboardModal
         open={tenderOpen}

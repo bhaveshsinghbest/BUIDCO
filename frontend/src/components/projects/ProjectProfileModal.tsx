@@ -5,6 +5,8 @@ import { useGetProjectQuery } from '../../app/api/projectsApi';
 import { useListCosEotForProjectQuery } from '../../app/api/cosEotApi';
 import { useListMgmtActionsForProjectQuery } from '../../app/api/mgmtActionsApi';
 import { useGetFundsUcByProjectQuery } from '../../app/api/fundsUcApi';
+import { useGetPreTenderHistoryQuery } from '../../app/api/preTenderApi';
+import { PreTenderHistoryContent } from '../preTender/PreTenderHistoryContent';
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
 import { costOverrunAmountCr } from '../../lib/projectCost';
@@ -240,12 +242,26 @@ function saveVisibility(v: Record<FieldKey, boolean>): void {
 interface Props {
   projectId: string | null;
   onClose: () => void;
+  /**
+   * Tender Dashboard only (bhaveshTask.md §13): adds a read-only "Pre-Tender
+   * History" tab for projects transferred from the Pre-Tender Dashboard.
+   * Other callers leave it off and see the profile unchanged.
+   */
+  showPreTenderHistory?: boolean;
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
-export function ProjectProfileModal({ projectId, onClose }: Props): JSX.Element | null {
+export function ProjectProfileModal({ projectId, onClose, showPreTenderHistory = false }: Props): JSX.Element | null {
   const enabled = projectId !== null;
   const detail       = useGetProjectQuery(projectId ?? '', { skip: !enabled });
+  const [view, setView] = useState<'profile' | 'preTender'>('profile');
+  const hasPreTenderHistory = showPreTenderHistory && detail.data?.lifecycleModule === 'TENDER';
+  const preTender = useGetPreTenderHistoryQuery(projectId ?? '', {
+    skip: !enabled || !hasPreTenderHistory || view !== 'preTender',
+  });
+  useEffect(() => {
+    setView('profile');
+  }, [projectId]);
   const cosEot       = useListCosEotForProjectQuery(projectId ?? '', { skip: !enabled });
   const mgmt         = useListMgmtActionsForProjectQuery(projectId ?? '', { skip: !enabled });
   const fundsUc      = useGetFundsUcByProjectQuery(projectId ?? '', { skip: !enabled });
@@ -619,6 +635,7 @@ export function ProjectProfileModal({ projectId, onClose }: Props): JSX.Element 
                 ref={searchRef}
                 value={fieldSearch}
                 onChange={(e) => setFieldSearch(e.target.value)}
+                aria-label="Search project fields"
                 placeholder="Search fields… (e.g. PBG, contractor, O&M)"
                 className="w-full rounded-lg border border-[#D1D5DB] bg-white px-3 py-1.5 text-[12px] text-[#111827] outline-none placeholder:text-[#9CA3AF] focus:border-[#93C5FD] focus:ring-1 focus:ring-[#93C5FD]"
               />
@@ -667,8 +684,51 @@ export function ProjectProfileModal({ projectId, onClose }: Props): JSX.Element 
           </div>
         ) : null}
 
+        {hasPreTenderHistory ? (
+          <nav role="tablist" aria-label="Project details" className="flex gap-1 border-b-2 border-[#E5E7EB] px-2 pt-2 sm:px-4">
+            {([
+              ['profile', 'Project Profile'],
+              ['preTender', 'Pre-Tender History'],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={view === key}
+                onClick={() => setView(key)}
+                className={cn(
+                  '-mb-0.5 whitespace-nowrap rounded-t-md border-b-[3px] px-5 py-2.5 text-[13px] font-bold transition-colors',
+                  view === key
+                    ? 'border-[#1E3A5F] text-[#1E3A5F]'
+                    : 'border-transparent text-[#6B7280] hover:bg-[#F9FAFB] hover:text-[#374151]',
+                )}
+              >
+                {label}
+                {key === 'preTender' ? <span className="ml-1.5 text-[10.5px]" aria-hidden>🔒</span> : null}
+              </button>
+            ))}
+          </nav>
+        ) : null}
+
+        {hasPreTenderHistory && view === 'preTender' ? (
+          <div className="px-3 py-4 sm:px-6 sm:py-5">
+            <div className="ptd embed">
+              {preTender.isLoading ? (
+                <Skeleton className="h-64 w-full" />
+              ) : preTender.data ? (
+                <PreTenderHistoryContent data={preTender.data} showFields />
+              ) : (
+                <p className="text-[12.5px] text-[#B91C1C]">Could not load the Pre-Tender history.</p>
+              )}
+            </div>
+          </div>
+        ) : null}
+
         {/* ── Modal body ──────────────────────────────────────────────────── */}
-        <div className="px-3 py-4 sm:px-6 sm:py-5" id="project-profile-print-area">
+        <div
+          className={cn('px-3 py-4 sm:px-6 sm:py-5', hasPreTenderHistory && view === 'preTender' && 'hidden')}
+          id="project-profile-print-area"
+        >
           {detail.isLoading || !project ? (
             <div className="space-y-3">
               <Skeleton className="h-8 w-3/4" />

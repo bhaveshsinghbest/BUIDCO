@@ -16,6 +16,8 @@ import { lookupsRouter } from './routes/lookups.js';
 import { momRouter } from './routes/mom.js';
 import { photoFilesRouter } from './routes/photoFiles.js';
 import { preMonsoonRouter } from './routes/preMonsoon.js';
+import { preTenderRouter } from './routes/preTender.js';
+import { preTenderFilesRouter } from './routes/preTenderFiles.js';
 import { projectsRouter } from './routes/projects.js';
 import { uploadsRouter } from './routes/uploads.js';
 import { usersRouter } from './routes/users.js';
@@ -30,6 +32,11 @@ export function createApp(): Express {
   // First, so every request is logged — including ones rejected below.
   app.use(requestLogger);
   app.use(helmet());
+  // helmet does not set this one: the API needs no browser capabilities (QA-07).
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    next();
+  });
   app.use(cors(corsOptions));
   app.options('*', cors(corsOptions));
 
@@ -42,6 +49,9 @@ export function createApp(): Express {
   app.use('/api/lookups', lookupsRouter);
   app.use('/api/kpis', kpisRouter);
   app.use('/api/projects', projectsRouter);
+  // Pre-Tender Dashboard (drizzle/0023) and its signed document links.
+  app.use('/api/pre-tender', preTenderRouter);
+  app.use('/api/pre-tender-files', preTenderFilesRouter);
   app.use('/api/mom', momRouter);
   app.use('/api/pre-monsoon', preMonsoonRouter);
   app.use('/api/funds-uc', fundsUcRouter);

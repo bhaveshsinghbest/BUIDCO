@@ -7,6 +7,7 @@ import {
   markUnauthenticated,
   openMdBriefing,
   setCredentials,
+  type AuthState,
 } from '../../features/auth/authSlice';
 import type {
   AuthResponse,
@@ -65,7 +66,10 @@ export const authApi = api.injectEndpoints({
         headers: { 'Content-Type': 'application/json' },
         body: {},
       }),
-      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+      async onQueryStarted(_arg, { dispatch, getState, queryFulfilled }) {
+        // Read before waiting: the base query clears credentials on a
+        // refused refresh, so afterwards there is nothing left to look at.
+        const hadSession = Boolean((getState() as unknown as { auth: AuthState }).auth.user);
         try {
           const { data } = await queryFulfilled;
           // Refresh is silent token rotation for the SAME user — cache
@@ -78,7 +82,10 @@ export const authApi = api.injectEndpoints({
           // tearing the session down there is what logged active users out.
           const error = (err as { error?: FetchBaseQueryError } | undefined)?.error;
           if (isSessionRejection(error)) {
-            dispatch(api.util.resetApiState());
+            // Only a signed-in session has cached data to wipe. On first
+            // load there is none, and resetting would cancel a sign-in the
+            // user has already submitted (QA-17).
+            if (hadSession) dispatch(api.util.resetApiState());
             dispatch(clearCredentials());
           } else {
             // Session preserved. `markUnauthenticated` only moves us out of

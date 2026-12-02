@@ -260,4 +260,36 @@ describe('baseQueryWithReauth', () => {
 
     vi.unstubAllGlobals();
   });
+
+  it('a refused start-up refresh does not cancel a sign-in already in flight', async () => {
+    const store = makeStore();
+    let answerLogin: (v: Response) => void = () => {};
+    const loginResponse = new Promise<Response>((res) => {
+      answerLogin = res;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((req: Request) =>
+        req.url.includes('auth/login')
+          ? loginResponse
+          : Promise.resolve(jsonResponse(401, { error: { code: 'NO_REFRESH_COOKIE', message: 'x' } })),
+      ),
+    );
+
+    const login = store.dispatch(authApi.endpoints.login.initiate({ username: 'shri', password: 'pw' }));
+    await store.dispatch(authApi.endpoints.refresh.initiate());
+    answerLogin(
+      jsonResponse(200, {
+        user: { userId: 2, username: 'shri', role: 'Viewer', fullName: 'Shri', canCreateProjects: false, canUpdateProjects: false, canDeleteProjects: false, canViewProjects: true },
+        accessToken: 'new-token',
+        accessTokenExpiresAt: '2026-07-04T01:00:00.000Z',
+      }),
+    );
+    await login;
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(store.getState().auth.status).toBe('in');
+    expect(store.getState().auth.accessToken).toBe('new-token');
+    vi.unstubAllGlobals();
+  });
 });

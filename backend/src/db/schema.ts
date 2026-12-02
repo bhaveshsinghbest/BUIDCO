@@ -14,6 +14,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   primaryKey,
@@ -61,6 +62,12 @@ export const sector = pgTable('sector', {
 export const scheme = pgTable('scheme', {
   schemeId: serial('scheme_id').primaryKey(),
   schemeName: varchar('scheme_name', { length: 60 }).notNull().unique(),
+  /**
+   * Projects in this scheme live only in the Tender Dashboard (drizzle/0022,
+   * MMSVY). They are left out of every portfolio list, KPI and summary —
+   * see the SQL function is_portfolio_project().
+   */
+  tenderDashboardOnly: boolean('tender_dashboard_only').notNull().default(false),
 });
 
 /* ============================================================
@@ -111,6 +118,32 @@ export const project = pgTable(
     nitNumber: varchar('nit_number', { length: 80 }),
     /** NIT publication date; paired with nitNumber (see above). */
     nitDate: date('nit_date'),
+    /*
+     * Tender archive (drizzle/0022, bhaveshTask.md Tasks 5-6). Stamped when a
+     * project is archived after Work Order Issued or re-tendered; never
+     * written by the generic update path. At / type / sub-stage /
+     * retain-until are always set together (CHECK
+     * project_tender_archive_complete), and a trigger refuses to delete the
+     * row before retain-until has passed.
+     */
+    tenderArchivedAt: timestamp('tender_archived_at', { withTimezone: true }),
+    /** 'Work Order Issued' (tender completed) or 'Re-tendered' (tender abandoned). */
+    tenderArchiveType: varchar('tender_archive_type', { length: 20 }),
+    /** Sub-stage at the moment of archiving; tender_sub_stage itself is not touched. */
+    tenderArchivedSubStage: varchar('tender_archived_sub_stage', { length: 30 }),
+    tenderArchiveRemarks: text('tender_archive_remarks'),
+    tenderArchivedBy: integer('tender_archived_by'),
+    tenderArchivedByLabel: varchar('tender_archived_by_label', { length: 60 }),
+    /** Two years after archiving; the record cannot be deleted before this date. */
+    tenderArchiveRetainUntil: date('tender_archive_retain_until'),
+    /**
+     * Pre-Tender → Tender lifecycle (drizzle/0023). 'LEGACY' for every project
+     * that predates the Pre-Tender Dashboard or was entered directly;
+     * 'PRE_TENDER' while in the six-stage workflow (stage locked at
+     * 'Pre-Tender' by a DB CHECK); 'TENDER' once transferred. Written only by
+     * preTenderService, never by the generic update path.
+     */
+    lifecycleModule: varchar('lifecycle_module', { length: 12 }).notNull().default('LEGACY'),
     plannedEndDate: date('planned_end_date'),
     revisedEndDate: date('revised_end_date'),
     delayReason: text('delay_reason'),
@@ -628,6 +661,99 @@ export const passwordResetRequest = pgTable(
 );
 
 /* ============================================================
+ * PRE-TENDER DASHBOARD (drizzle/0023)
+ *
+ * CHECK constraints and the immutability triggers on history/documents
+ * live in the SQL migration only.
+ * ============================================================ */
+
+export const preTenderWorkflow = pgTable('pre_tender_workflow', {
+  projectId: text('project_id')
+    .primaryKey()
+    .references(() => project.projectId, { onDelete: 'cascade' }),
+  currentStage: varchar('current_stage', { length: 20 }).notNull().default('DPR_CONSULTANT'),
+  stageEnteredAt: timestamp('stage_entered_at', { withTimezone: true }).notNull().defaultNow(),
+
+  consultantName: varchar('consultant_name', { length: 200 }),
+  consultantHiredOn: date('consultant_hired_on'),
+  feasibilityReceivedOn: date('feasibility_received_on'),
+
+  feasibilityStatus: varchar('feasibility_status', { length: 20 }),
+  feasibilityAcceptedOn: date('feasibility_accepted_on'),
+  feasibilityReviewRemarks: text('feasibility_review_remarks'),
+
+  dprSubmittedOn: date('dpr_submitted_on'),
+  taNumber: varchar('ta_number', { length: 80 }),
+  taDate: date('ta_date'),
+  taStatus: varchar('ta_status', { length: 20 }),
+
+  sltcMeetingDate: date('sltc_meeting_date'),
+  sltcRef: varchar('sltc_ref', { length: 80 }),
+  sltcDecision: varchar('sltc_decision', { length: 20 }),
+  sltcRemarks: text('sltc_remarks'),
+
+  aaNumber: varchar('aa_number', { length: 80 }),
+  aaDate: date('aa_date'),
+  aaAmountCr: numeric('aa_amount_cr', { precision: 12, scale: 2 }),
+  aaStatus: varchar('aa_status', { length: 20 }),
+
+  tsNumber: varchar('ts_number', { length: 80 }),
+  tsDate: date('ts_date'),
+  boqAmountCr: numeric('boq_amount_cr', { precision: 12, scale: 2 }),
+  tsStatus: varchar('ts_status', { length: 20 }),
+  boqStatus: varchar('boq_status', { length: 20 }),
+
+  transferredAt: timestamp('transferred_at', { withTimezone: true }),
+  transferredBy: integer('transferred_by'),
+  transferredByLabel: varchar('transferred_by_label', { length: 60 }),
+
+  createdBy: integer('created_by'),
+  createdByLabel: varchar('created_by_label', { length: 60 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const preTenderStageHistory = pgTable(
+  'pre_tender_stage_history',
+  {
+    historyId: serial('history_id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => project.projectId, { onDelete: 'cascade' }),
+    action: varchar('action', { length: 30 }).notNull(),
+    fromStage: varchar('from_stage', { length: 20 }),
+    toStage: varchar('to_stage', { length: 40 }),
+    remarks: text('remarks'),
+    detail: text('detail'),
+    performedBy: integer('performed_by'),
+    performedByLabel: varchar('performed_by_label', { length: 60 }).notNull(),
+    performedByRole: varchar('performed_by_role', { length: 10 }),
+    performedAt: timestamp('performed_at', { withTimezone: true }).notNull().defaultNow(),
+    detailsSnapshot: jsonb('details_snapshot'),
+  },
+  (t) => ({
+    projectIdx: index('idx_pth_project').on(t.projectId, t.performedAt, t.historyId),
+  }),
+);
+
+export const preTenderDocument = pgTable('pre_tender_document', {
+  documentId: serial('document_id').primaryKey(),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => project.projectId, { onDelete: 'cascade' }),
+  docType: varchar('doc_type', { length: 20 }).notNull(),
+  version: integer('version').notNull(),
+  isCurrent: boolean('is_current').notNull().default(true),
+  fileName: varchar('file_name', { length: 200 }).notNull(),
+  storageRef: varchar('storage_ref', { length: 80 }).notNull().unique(),
+  sizeBytes: integer('size_bytes').notNull(),
+  sha256: varchar('sha256', { length: 64 }).notNull(),
+  uploadedBy: integer('uploaded_by'),
+  uploadedByLabel: varchar('uploaded_by_label', { length: 60 }).notNull(),
+  uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ============================================================
  * TYPE EXPORTS
  * ============================================================ */
 
@@ -680,6 +806,10 @@ export type AuditLogChangeInsert = typeof auditLogChange.$inferInsert;
 
 export type RefreshToken = typeof refreshToken.$inferSelect;
 export type RefreshTokenInsert = typeof refreshToken.$inferInsert;
+
+export type PreTenderWorkflow = typeof preTenderWorkflow.$inferSelect;
+export type PreTenderStageHistory = typeof preTenderStageHistory.$inferSelect;
+export type PreTenderDocument = typeof preTenderDocument.$inferSelect;
 
 export type PasswordResetRequest = typeof passwordResetRequest.$inferSelect;
 export type PasswordResetRequestInsert = typeof passwordResetRequest.$inferInsert;

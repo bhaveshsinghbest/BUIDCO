@@ -90,6 +90,32 @@ export const FIRST_TENDER_SUB_STAGE = tenderSubStages[0];
 export const FINAL_TENDER_SUB_STAGE =
   tenderSubStages[tenderSubStages.length - 1] as TenderSubStage;
 
+/**
+ * Sub-stages counted by the Tender Dashboard's "Cumulative Pending
+ * Projects" box (bhaveshTask.md Task 3): everything before the contract is
+ * awarded. LoA Issued, Agreement Signing and Work Order Issued are not
+ * pending. Mirrored in frontend/src/features/tender/tenderWorkflow.ts.
+ */
+export const pendingTenderSubStages = [
+  'NIT Published',
+  'Bid Submission (Open)',
+  'Technical Evaluation',
+  'Financial Evaluation',
+  'Approval Process',
+] as const satisfies readonly TenderSubStage[];
+
+/**
+ * Why a project left the active tender workflow (drizzle/0022). The DB
+ * CHECK on project.tender_archive_type mirrors these exact strings.
+ *   'Work Order Issued' — the tender completed and was archived (Task 5).
+ *   'Re-tendered'       — the tender was abandoned for re-tendering (Task 6).
+ */
+export const tenderArchiveTypes = ['Work Order Issued', 'Re-tendered'] as const;
+export type TenderArchiveType = (typeof tenderArchiveTypes)[number];
+
+/** Archived tender records are kept for this many years (Task 5). */
+export const TENDER_ARCHIVE_RETENTION_YEARS = 2;
+
 export const contractTypes = [
   'Work Contract',
   'Service Contract',

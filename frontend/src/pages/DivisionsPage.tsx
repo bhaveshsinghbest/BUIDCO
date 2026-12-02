@@ -267,6 +267,7 @@ export function DivisionsPage(): JSX.Element {
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          aria-label="Search division"
           placeholder="Search division…"
           className="ml-auto h-8 w-64 rounded border border-[#D1D5DB] px-3 text-[12.5px]"
         />

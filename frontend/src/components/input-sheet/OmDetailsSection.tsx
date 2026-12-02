@@ -4,6 +4,7 @@ import { FieldGroup, FormSectionHeader } from './FormSectionHeader';
 import { FormField } from './FormField';
 import { NumberField } from './NumberField';
 import type { ProjectDraft } from '../../hooks/useProjectDraft';
+import { toDisplayDate } from '../../lib/formatters';
 import type { OmStatusOverride } from '../../types/api';
 
 interface Props {
@@ -34,12 +35,12 @@ interface OmInfo {
 /** Reference JSX `computeOMInfo` — kept unchanged so live preview matches. */
 function computeOmInfo(draft: ProjectDraft): OmInfo | null {
   if (!draft.omApplicable || !draft.omStartDate) return null;
-  const start = new Date(draft.omStartDate);
+  const start = toDisplayDate(draft.omStartDate);
   start.setHours(0, 0, 0, 0);
   if (Number.isNaN(start.getTime())) return null;
 
   const months = draft.omPeriodMonths ?? 0;
-  const end = draft.omEndDate ? new Date(draft.omEndDate) : new Date(start);
+  const end = draft.omEndDate ? toDisplayDate(draft.omEndDate) : new Date(start);
   if (!draft.omEndDate) end.setMonth(end.getMonth() + months);
   end.setHours(0, 0, 0, 0);
 

@@ -43,6 +43,10 @@ pids/
 *.seed
 *.pid.lock
 
+# ── Uploaded Pre-Tender documents (default dev location; production uses
+#    DOCUMENT_STORAGE_DIR outside the repository) ──────────────────────────
+storage/
+
 # ── Perf test artifacts (keep the scripts, ignore results) ──────────────
 perf/results/
 perf/*.json

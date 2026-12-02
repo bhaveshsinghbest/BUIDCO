@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../db/client.js';
@@ -8,6 +8,7 @@ import {
   division,
   geoPhoto,
   minutesOfMeeting,
+  preTenderDocument,
   project,
   projectScheme,
   scheme,
@@ -16,7 +17,9 @@ import type { Project } from '../db/schema.js';
 import {
   FINAL_TENDER_SUB_STAGE,
   FIRST_TENDER_SUB_STAGE,
+  TENDER_ARCHIVE_RETENTION_YEARS,
   tenderSubStages,
+  type TenderArchiveType,
   type TenderSubStage,
 } from '../db/enums.js';
 import { vProjectEffectivePhysical } from '../db/views.js';
@@ -45,6 +48,7 @@ import { optionalDbId } from '../lib/ids.js';
 import { isoDate } from '../lib/validators.js';
 import { containsPattern } from '../lib/likePattern.js';
 import { deleteLocalPhoto, isLocalPhotoRef } from '../lib/photoStorage.js';
+import { deleteDocumentFile } from '../lib/documentStorage.js';
 
 /**
  * Fixed Input fields (Input Sheet §1 / §5) — Basic Info + Contract & Security.
@@ -231,8 +235,22 @@ export const listProjectsQuery = z.object({
   sectorId: optionalDbId,
   schemeId: optionalDbId,
   search: z.string().min(1).max(200).optional(),
+  /**
+   * Which set of projects to list (drizzle/0022):
+   *   portfolio       (default) every project except those in a
+   *                   Tender-Dashboard-only scheme (MMSVY). What every
+   *                   existing caller gets, unchanged for other projects.
+   *   tender          the Tender Dashboard's active workflow: Tender-stage
+   *                   projects, MMSVY included, archived ones excluded.
+   *   tender-archive  the Tender Dashboard's Archived tab: every archived or
+   *                   re-tendered project, MMSVY included.
+   */
+  scope: z.enum(['portfolio', 'tender', 'tender-archive']).default('portfolio'),
 });
 export type ListProjectsQuery = z.infer<typeof listProjectsQuery>;
+
+/** SQL predicate: the project is part of the portfolio (not Tender-Dashboard-only). */
+const isPortfolioProject = sql`is_portfolio_project(${project.projectId})`;
 
 export interface ProjectListItem extends Numified<Project> {
   effectivePhysicalPct: number | null;
@@ -249,6 +267,13 @@ export async function listProjects(
   pdDivisionId: number | null = null,
 ): Promise<{ items: ProjectListItem[]; nextCursor: string | null }> {
   const filters = [] as ReturnType<typeof eq>[];
+  if (q.scope === 'tender') {
+    filters.push(eq(project.projectStageV2, 'Tender'), isNull(project.tenderArchivedAt));
+  } else if (q.scope === 'tender-archive') {
+    filters.push(isNotNull(project.tenderArchivedAt));
+  } else {
+    filters.push(isPortfolioProject);
+  }
   if (q.status) filters.push(eq(project.status, q.status));
   // Phase A §3.2 — the UI's "Project Stage" filter targets the new column.
   if (q.projectStage) filters.push(eq(project.projectStageV2, q.projectStage));
@@ -486,6 +511,39 @@ async function syncProjectSchemes(
   }
 }
 
+/**
+ * A project in a Tender-Dashboard-only scheme (MMSVY) is shown nowhere but
+ * the Tender Dashboard, which only lists Tender-stage projects — so it must
+ * stay in the Tender stage. Without this, moving one to e.g. Construction
+ * would make it vanish from every screen while still existing.
+ */
+async function assertTenderOnlySchemeStage(
+  exec: DbExecutor,
+  schemeIds: number[],
+  stage: string | null | undefined,
+  /**
+   * drizzle/0023 — a project in the Pre-Tender workflow is listed by the
+   * Pre-Tender Dashboard (every scheme, MMSVY included) until it is
+   * transferred into Tender, so it is never invisible at stage Pre-Tender.
+   */
+  lifecycleModule: string | null = null,
+): Promise<void> {
+  if (schemeIds.length === 0 || stage === 'Tender') return;
+  if (lifecycleModule === 'PRE_TENDER' && stage === 'Pre-Tender') return;
+  const [hit] = await exec
+    .select({ schemeName: scheme.schemeName })
+    .from(scheme)
+    .where(and(inArray(scheme.schemeId, schemeIds), eq(scheme.tenderDashboardOnly, true)))
+    .limit(1);
+  if (hit) {
+    throw new HttpError(
+      400,
+      'TENDER_ONLY_SCHEME_STAGE',
+      `Projects under ${hit.schemeName} are managed only in the Tender Dashboard, so their Project Stage must be Tender.`,
+    );
+  }
+}
+
 function stripSchemesFromPatch(input: CreateProjectInput | UpdateProjectInput): {
   schemes: number[] | undefined;
   fields: Record<string, unknown>;
@@ -501,7 +559,7 @@ function stripSchemesFromPatch(input: CreateProjectInput | UpdateProjectInput): 
  * non-MD/Admin create is blocked outright even if their canCreateProjects
  * flag happens to be on.
  */
-function assertActorCanCreate(actor: AuditActor): void {
+export function assertActorCanCreate(actor: AuditActor): void {
   if (actor.role !== 'MD' && actor.role !== 'Admin') {
     throw new HttpError(
       403,
@@ -514,14 +572,17 @@ function assertActorCanCreate(actor: AuditActor): void {
 /**
  * Inserts one project row + its scheme links + audit entry, using whatever
  * executor the caller passes (a bare `db` or a `tx` from `db.transaction`).
- * Shared by `createProject` (own transaction) and `createProjectsBulk` (one
- * shared transaction across every row, so the whole import is all-or-nothing).
+ * Shared by `createProject` (own transaction), `createProjectsBulk` (one
+ * shared transaction across every row, so the whole import is all-or-nothing)
+ * and the Pre-Tender Dashboard's New Project (preTenderService), which passes
+ * `{ preTender: true }` to register the project at stage Pre-Tender.
  */
-async function insertProjectRow(
+export async function insertProjectRow(
   exec: DbExecutor,
   input: CreateProjectInput,
   actor: AuditActor,
   pdDivisionId: number | null,
+  opts: { preTender?: boolean } = {},
 ): Promise<string> {
   const projectId = randomUUID();
   const { schemes, fields } = stripSchemesFromPatch(input);
@@ -533,7 +594,16 @@ async function insertProjectRow(
   // Tender_Dashboard.md §2 + §9 — normalise the sub-stage / stage pairing
   // before we hit the DB CHECK constraint so the caller gets a useful 4xx
   // error rather than a raw Postgres integrity violation.
+  if (opts.preTender) {
+    Object.assign(fields, { lifecycleModule: 'PRE_TENDER', projectStageV2: 'Pre-Tender' });
+  }
   reconcileTenderStageOnCreate(fields as Partial<Project>);
+  await assertTenderOnlySchemeStage(
+    exec,
+    schemes ?? [],
+    (fields as Partial<Project>).projectStageV2,
+    opts.preTender ? 'PRE_TENDER' : null,
+  );
 
   const [inserted] = await exec
     .insert(project)
@@ -602,6 +672,13 @@ export async function updateProject(
   input: UpdateProjectInput,
   actor: AuditActor,
   pdDivisionId: number | null = null,
+  opts: {
+    /**
+     * Development seeders only: set a tender sub-stage directly to rebuild
+     * demo fixtures. No API route passes it — see the strip below.
+     */
+    allowSubStageWrite?: boolean;
+  } = {},
 ): Promise<ProjectDetail> {
   const { schemes: rawSchemes, fields } = stripSchemesFromPatch(input);
   const patch = fields as Partial<Project>;
@@ -624,7 +701,19 @@ export async function updateProject(
     }
     schemes = undefined;
   }
-  const patchKeys = Object.keys(patch);
+  // NIT_addition_instructions.md §4 — NIT Number / NIT Date are editable only
+  // via the dedicated PATCH /:id/nit endpoint (which enforces the sub-stage
+  // rule). Likewise the tender sub-stage moves only through Transfer to
+  // Next / Previous Stage, which enforces the workflow gates; accepting it
+  // here let anyone with "Update projects" jump a tender straight to Work
+  // Order Issued and on to Construction (QA-01). Both are silently dropped so
+  // the Input Sheet, which round-trips them, keeps saving.
+  delete (patch as Record<string, unknown>).nitNumber;
+  delete (patch as Record<string, unknown>).nitDate;
+  if (!opts.allowSubStageWrite) delete (patch as Record<string, unknown>).tenderSubStage;
+  // What the caller actually asked to change. Nothing left (e.g. a request
+  // carrying only NIT fields) means no row write — previously a 500 (QA-05).
+  const requestedKeys = Object.keys(patch);
 
   const post = await db.transaction(async (tx) => {
     const [pre] = await tx.select().from(project).where(eq(project.projectId, projectId)).limit(1);
@@ -637,13 +726,17 @@ export async function updateProject(
     // the incoming project stage, then reject illegal Construction/O&M
     // transitions before writing.
     reconcileTenderStageOnUpdate(pre, patch);
-
-    // NIT_addition_instructions.md §4 — NIT Number / NIT Date are editable
-    // only via the dedicated PATCH /:id/nit endpoint (which enforces the
-    // sub-stage rule). Silently strip them from the generic update path
-    // so a stray Input Sheet payload doesn't bypass the stage guard.
-    if ('nitNumber' in patch) delete (patch as Record<string, unknown>).nitNumber;
-    if ('nitDate' in patch) delete (patch as Record<string, unknown>).nitDate;
+    if (requestedKeys.length === 0) {
+      // Nothing requested: drop anything reconciliation added.
+      for (const key of Object.keys(patch)) delete (patch as Record<string, unknown>)[key];
+    }
+    const patchKeys = Object.keys(patch);
+    await assertTenderOnlySchemeStage(
+      tx,
+      schemes ?? preSchemes,
+      'projectStageV2' in patch ? patch.projectStageV2 : pre.projectStageV2,
+      pre.lifecycleModule,
+    );
 
     let updated: Project = pre;
     if (patchKeys.length > 0) {
@@ -702,15 +795,49 @@ export async function updateProject(
   return getProject(post.projectId);
 }
 
+/**
+ * Two-year retention of archived tender records (bhaveshTask.md Task 5).
+ * Throws a readable 409 when any of `rows` is still inside its retention
+ * window. The DB trigger trg_project_archive_retention enforces the same
+ * rule on every DELETE; this check only exists to name the project.
+ */
+export async function assertNoRetainedArchives(
+  exec: DbExecutor,
+  rows: Array<Pick<Project, 'projectName' | 'tenderArchiveRetainUntil'>>,
+): Promise<void> {
+  const retained = rows.filter((r) => r.tenderArchiveRetainUntil !== null);
+  if (retained.length === 0) return;
+  // Compare against the database's own CURRENT_DATE so this agrees with the
+  // trigger to the day.
+  const today = (
+    (await exec.execute(sql`SELECT CURRENT_DATE::text AS today`)) as unknown as {
+      rows: Array<{ today: string }>;
+    }
+  ).rows[0]?.today;
+  const blocked = retained.filter((r) => today !== undefined && (r.tenderArchiveRetainUntil ?? '') >= today);
+  if (blocked.length === 0) return;
+  const first = blocked[0]!;
+  throw new HttpError(
+    409,
+    'ARCHIVE_RETENTION_ACTIVE',
+    blocked.length === 1
+      ? `"${first.projectName}" is an archived tender record kept until ${first.tenderArchiveRetainUntil} and cannot be deleted before then.`
+      : `${blocked.length} of the affected projects are archived tender records still inside their 2-year retention period (e.g. "${first.projectName}", kept until ${first.tenderArchiveRetainUntil}). They cannot be deleted yet.`,
+  );
+}
+
 export async function deleteProject(projectId: string, actor: AuditActor): Promise<void> {
   // Photo files kept on this server (PHOTO_STORAGE=local) are removed once
-  // the cascade has deleted their rows (finding S-21).
+  // the cascade has deleted their rows (finding S-21); so are the project's
+  // Pre-Tender documents (drizzle/0023).
   let localPhotoRefs: string[] = [];
+  let documentRefs: string[] = [];
   await db.transaction(async (tx) => {
     const [pre] = await tx.select().from(project).where(eq(project.projectId, projectId)).limit(1);
     if (!pre) {
       throw new HttpError(404, 'PROJECT_NOT_FOUND', `Project ${projectId} does not exist`);
     }
+    await assertNoRetainedArchives(tx, [pre]);
     const preSchemes = await fetchProjectSchemes(tx, projectId);
 
     // audit_log + minutes_of_meeting FKs are ON DELETE SET NULL (0002_relax_project_fks.sql);
@@ -737,10 +864,17 @@ export async function deleteProject(projectId: string, actor: AuditActor): Promi
       .from(geoPhoto)
       .where(eq(geoPhoto.projectId, projectId));
     localPhotoRefs = photoRows.map((r) => r.url).filter(isLocalPhotoRef);
+    documentRefs = (
+      await tx
+        .select({ ref: preTenderDocument.storageRef })
+        .from(preTenderDocument)
+        .where(eq(preTenderDocument.projectId, projectId))
+    ).map((r) => r.ref);
 
     await tx.delete(project).where(eq(project.projectId, projectId));
   });
   await Promise.all(localPhotoRefs.map((ref) => deleteLocalPhoto(ref)));
+  await Promise.all(documentRefs.map((ref) => deleteDocumentFile(ref)));
 }
 
 /**
@@ -807,6 +941,17 @@ function reconcileTenderStageOnUpdate(pre: Project, patch: Partial<Project>): vo
   const nextStage =
     'projectStageV2' in patch ? patch.projectStageV2 ?? null : pre.projectStageV2 ?? null;
 
+  // drizzle/0023 — a project in the Pre-Tender workflow moves only through
+  // the Pre-Tender Dashboard; its Project Stage stays Pre-Tender until it is
+  // transferred (DB CHECK project_pre_tender_stage is the backstop).
+  if (pre.lifecycleModule === 'PRE_TENDER' && nextStage !== pre.projectStageV2) {
+    throw new HttpError(
+      400,
+      'PRE_TENDER_STAGE_LOCKED',
+      'This project is in the Pre-Tender workflow. Its stage changes only through the Pre-Tender Dashboard, and it enters Tender by "Transfer to Tender Dashboard".',
+    );
+  }
+
   // Sub-stage / stage coupling — mirror the DB CHECK constraint at the API
   // edge so callers get a 400 not a 500.
   if (nextStage === 'Tender') {
@@ -823,6 +968,20 @@ function reconcileTenderStageOnUpdate(pre: Project, patch: Partial<Project>): vo
   } else {
     // Leaving Tender — force sub-stage to null so the coupling holds.
     patch.tenderSubStage = null;
+  }
+
+  // A re-tendered tender was abandoned, not awarded — whatever sub-stage it
+  // reached, it never produced a work order to build against.
+  if (
+    nextStage === 'Construction' &&
+    pre.projectStageV2 !== 'Construction' &&
+    pre.tenderArchiveType === 'Re-tendered'
+  ) {
+    throw new HttpError(
+      400,
+      'TENDER_RETENDERED',
+      'Cannot move to Construction — this tender was re-tendered and is kept only as an archived record.',
+    );
   }
 
   // Construction gating. Only fires when we're actually transitioning INTO
@@ -858,6 +1017,8 @@ function reconcileTenderStageOnUpdate(pre: Project, patch: Partial<Project>): vo
 export const tenderTransferSchema = z.object({
   projectIds: z.array(z.string().uuid()).min(1).max(100),
   direction: z.enum(['next', 'prev']),
+  /** The sub-stage the user was looking at; rows no longer there are skipped (QA-04). */
+  fromSubStage: z.enum(tenderSubStages).optional(),
 });
 export type TenderTransferInput = z.infer<typeof tenderTransferSchema>;
 
@@ -890,6 +1051,7 @@ export async function transferTenderSubStage(
         tenderSubStage: project.tenderSubStage,
         nitNumber: project.nitNumber,
         nitDate: project.nitDate,
+        tenderArchiveType: project.tenderArchiveType,
       })
       .from(project)
       .where(inArray(project.projectId, input.projectIds));
@@ -914,9 +1076,23 @@ export async function transferTenderSubStage(
         });
         continue;
       }
+      if (row.tenderArchiveType !== null) {
+        result.skipped.push({
+          projectId: row.projectId,
+          reason: `Project is archived (${row.tenderArchiveType}); archived tenders cannot change stage.`,
+        });
+        continue;
+      }
       const current = row.tenderSubStage as TenderSubStage | null;
       if (!current) {
         result.skipped.push({ projectId: row.projectId, reason: 'Missing tender sub-stage' });
+        continue;
+      }
+      if (input.fromSubStage && current !== input.fromSubStage) {
+        result.skipped.push({
+          projectId: row.projectId,
+          reason: `Already moved — the project is now at ${current}. Refresh and try again if needed.`,
+        });
         continue;
       }
       const idx = tenderSubStages.indexOf(current);
@@ -947,10 +1123,18 @@ export async function transferTenderSubStage(
         continue;
       }
       const to = tenderSubStages[nextIdx] as TenderSubStage;
-      await tx
+      // Compare-and-swap: only move the row if it is still where it was read.
+      // Of several simultaneous requests exactly one moves (and audits) it;
+      // the others wait on the row, see it has moved, and skip (QA-04).
+      const [swapped] = await tx
         .update(project)
         .set({ tenderSubStage: to })
-        .where(eq(project.projectId, row.projectId));
+        .where(and(eq(project.projectId, row.projectId), eq(project.tenderSubStage, current)))
+        .returning({ projectId: project.projectId });
+      if (!swapped) {
+        result.skipped.push({ projectId: row.projectId, reason: 'Already moved by another request.' });
+        continue;
+      }
 
       await recordAudit(tx, {
         actor,
@@ -968,6 +1152,164 @@ export async function transferTenderSubStage(
       });
 
       result.moved.push({ projectId: row.projectId, from: current, to });
+    }
+  });
+
+  return result;
+}
+
+/* ============================================================
+ * ARCHIVE / RE-TENDER (bhaveshTask.md Tasks 4-6)
+ * ============================================================ */
+
+export const tenderArchiveSchema = z
+  .object({
+    projectIds: z.array(z.string().uuid()).min(1).max(100),
+    /**
+     * archive  — the tender completed: only allowed at Work Order Issued
+     *            (the final sub-stage). Reached from the row's Archive
+     *            button and from "Transfer to Next Stage" at that stage.
+     * retender — the tender is abandoned for re-tendering: allowed at any
+     *            sub-stage.
+     */
+    action: z.enum(['archive', 'retender']),
+    remarks: z.string().trim().max(1000).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.action === 'retender' && (v.remarks ?? '').length < 3) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['remarks'],
+        message: 'A reason (at least 3 characters) is required to re-tender a project.',
+      });
+    }
+  });
+export type TenderArchiveInput = z.infer<typeof tenderArchiveSchema>;
+
+export interface TenderArchiveResult {
+  archived: Array<{ projectId: string; type: TenderArchiveType; subStage: TenderSubStage }>;
+  skipped: Array<{ projectId: string; reason: string }>;
+}
+
+/**
+ * Move projects out of the active tender workflow into the Archived
+ * section, as a completed tender (`archive`) or a re-tender (`retender`).
+ *
+ * Nothing is deleted or copied: the project row keeps every field and child
+ * record, and only the tender_archive_* columns are stamped, so the full
+ * tender — NIT, financials, documents, remarks, stage history in the audit
+ * trail — stays available as the historical record. tender_sub_stage is left
+ * as it was; the sub-stage at archiving is also copied to
+ * tender_archived_sub_stage.
+ *
+ * Same contract as transferTenderSubStage: one transaction, rows that
+ * cannot be archived are skipped with a reason rather than failing the
+ * batch, and PDs only reach their own division. Rows are locked FOR UPDATE
+ * and the UPDATE re-checks `tender_archived_at IS NULL`, so a double click
+ * or two users acting at once archive a project once — the second request
+ * reports it as already archived instead of overwriting the first record.
+ */
+export async function archiveTenderProjects(
+  input: TenderArchiveInput,
+  actor: AuditActor,
+  pdDivisionId: number | null = null,
+): Promise<TenderArchiveResult> {
+  const type: TenderArchiveType = input.action === 'archive' ? 'Work Order Issued' : 'Re-tendered';
+  const remarks = input.remarks && input.remarks.length > 0 ? input.remarks : null;
+  const result: TenderArchiveResult = { archived: [], skipped: [] };
+  const ids = [...new Set(input.projectIds)];
+
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .select({
+        projectId: project.projectId,
+        projectName: project.projectName,
+        divisionId: project.divisionId,
+        projectStageV2: project.projectStageV2,
+        tenderSubStage: project.tenderSubStage,
+        tenderArchivedAt: project.tenderArchivedAt,
+        tenderArchiveType: project.tenderArchiveType,
+      })
+      .from(project)
+      .where(inArray(project.projectId, ids))
+      .for('update');
+
+    const foundIds = new Set(rows.map((r) => r.projectId));
+    for (const id of ids) {
+      if (!foundIds.has(id)) result.skipped.push({ projectId: id, reason: 'Project not found' });
+    }
+
+    for (const row of rows) {
+      if (pdDivisionId !== null && row.divisionId !== pdDivisionId) {
+        result.skipped.push({ projectId: row.projectId, reason: 'Project not found' });
+        continue;
+      }
+      if (row.tenderArchivedAt !== null) {
+        result.skipped.push({
+          projectId: row.projectId,
+          reason: `"${row.projectName}" is already archived (${row.tenderArchiveType ?? 'archived'}).`,
+        });
+        continue;
+      }
+      if (row.projectStageV2 !== 'Tender' || !row.tenderSubStage) {
+        result.skipped.push({
+          projectId: row.projectId,
+          reason: `"${row.projectName}" is not in the Tender workflow.`,
+        });
+        continue;
+      }
+      const subStage = row.tenderSubStage as TenderSubStage;
+      if (input.action === 'archive' && subStage !== FINAL_TENDER_SUB_STAGE) {
+        result.skipped.push({
+          projectId: row.projectId,
+          reason: `"${row.projectName}" is at ${subStage}; only projects at ${FINAL_TENDER_SUB_STAGE} can be archived. Use Re-tender to archive an unfinished tender.`,
+        });
+        continue;
+      }
+
+      const [updated] = await tx
+        .update(project)
+        .set({
+          tenderArchivedAt: sql`now()`,
+          tenderArchiveType: type,
+          tenderArchivedSubStage: subStage,
+          tenderArchiveRemarks: remarks,
+          tenderArchivedBy: actor.userId,
+          tenderArchivedByLabel: actor.username.slice(0, 60),
+          tenderArchiveRetainUntil: sql`(CURRENT_DATE + make_interval(years => ${TENDER_ARCHIVE_RETENTION_YEARS}))::date`,
+        })
+        .where(and(eq(project.projectId, row.projectId), isNull(project.tenderArchivedAt)))
+        .returning();
+      if (!updated) {
+        // Lost a race the row lock should have prevented; report, don't overwrite.
+        result.skipped.push({ projectId: row.projectId, reason: `"${row.projectName}" is already archived.` });
+        continue;
+      }
+
+      await recordAudit(tx, {
+        actor,
+        action: 'Updated',
+        projectId: row.projectId,
+        projectNameSnapshot: row.projectName,
+        changes: diffProject(
+          {
+            tenderArchiveType: null,
+            tenderArchivedSubStage: null,
+            tenderArchiveRemarks: null,
+            tenderArchivedAt: null,
+            tenderArchiveRetainUntil: null,
+          },
+          {
+            tenderArchiveType: updated.tenderArchiveType,
+            tenderArchivedSubStage: updated.tenderArchivedSubStage,
+            tenderArchiveRemarks: updated.tenderArchiveRemarks,
+            tenderArchivedAt: updated.tenderArchivedAt,
+            tenderArchiveRetainUntil: updated.tenderArchiveRetainUntil,
+          },
+        ),
+      });
+
+      result.archived.push({ projectId: row.projectId, type, subStage });
     }
   });
 
@@ -1018,6 +1360,13 @@ export async function updateProjectNit(
         400,
         'NIT_STAGE_REQUIRED',
         'NIT details can only be edited while the project is at the NIT Published sub-stage.',
+      );
+    }
+    if (pre.tenderArchivedAt !== null) {
+      throw new HttpError(
+        409,
+        'TENDER_ARCHIVED',
+        'This tender has been archived; its NIT details are kept as a historical record and can no longer be edited.',
       );
     }
 
