@@ -30,11 +30,6 @@ import { sql } from 'drizzle-orm';
  * LOOKUP TABLES
  * ============================================================ */
 
-export const district = pgTable('district', {
-  districtId: serial('district_id').primaryKey(),
-  districtName: varchar('district_name', { length: 60 }).notNull().unique(),
-});
-
 export const region = pgTable('region', {
   regionId: serial('region_id').primaryKey(),
   regionName: varchar('region_name', { length: 60 }).notNull().unique(),
@@ -82,7 +77,6 @@ export const project = pgTable(
 
     sectorId: integer('sector_id').references(() => sector.sectorId),
     city: varchar('city', { length: 100 }),
-    districtId: integer('district_id').references(() => district.districtId),
     divisionId: integer('division_id').references(() => division.divisionId),
     contractor: varchar('contractor', { length: 200 }),
     pd: varchar('pd', { length: 120 }),
@@ -227,7 +221,6 @@ export const project = pgTable(
   },
   (t) => ({
     statusIdx: index('idx_project_status').on(t.status),
-    districtIdx: index('idx_project_district').on(t.districtId),
     sectorIdx: index('idx_project_sector').on(t.sectorId),
     stageIdx: index('idx_project_stage').on(t.projectStage),
     workTypeIdx: index('idx_project_work_type').on(t.workType),
@@ -757,7 +750,6 @@ export const preTenderDocument = pgTable('pre_tender_document', {
  * TYPE EXPORTS
  * ============================================================ */
 
-export type District = typeof district.$inferSelect;
 export type Sector = typeof sector.$inferSelect;
 export type Scheme = typeof scheme.$inferSelect;
 export type Region = typeof region.$inferSelect;

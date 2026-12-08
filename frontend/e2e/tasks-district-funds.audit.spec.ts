@@ -162,10 +162,15 @@ test.describe('bhaveshTask Tasks 2-4', () => {
 
     const seen = new Map<string, string>();
     for (let i = 0; i < count; i += 1) {
+      // A row opens the project's fund card (a dialog); read the split there,
+      // then close it before the next row.
       await rows.nth(i).click();
-      const line = page.getByTestId('project-uc-status').getByText(/^Funding source:/);
+      const card = page.getByTestId('fund-project-card');
+      const line = card.getByText(/^Funding source:/);
       await expect(line).toBeVisible();
       const text = (await line.innerText()).replace(/\s+/g, ' ').trim();
+      await page.keyboard.press('Escape');
+      await expect(card).toHaveCount(0);
       const m = /^Funding source: (.+?) · Central (\d+(?:\.\d+)?)% \/ State (\d+(?:\.\d+)?)%$/.exec(text);
       expect(m, `project ${i + 1} shows no Central / State split: "${text}"`).not.toBeNull();
       const [, source, central, state] = m!;

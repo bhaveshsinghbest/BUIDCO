@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGetLookupsQuery } from '../../app/api/lookupsApi';
 import {
   useArchiveTenderMutation,
-  useGetProjectQuery,
   useListTenderProjectsQuery,
   useTransferTenderMutation,
   useUpdateProjectNitMutation,
@@ -472,7 +471,19 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
  * (Task 9). The behaviour here is unchanged.
  */
 
-type DashboardSortKey = 'projectName' | 'division' | 'nitDate' | 'delay';
+type DashboardSortKey = 'projectName' | 'division' | 'nitDate' | 'delay' | 'lastUpdated';
+
+/** Project Stages table: the two date columns with a three-state sort (bhaveshTask.md §10). */
+type StageSortKey = 'nitDate' | 'lastUpdated';
+
+/**
+ * Date sort values. NIT dates are ISO calendar dates and Last Updated an ISO
+ * timestamp, both of which order chronologically as text — descending puts
+ * the most recent first. A missing date sorts last in either direction.
+ */
+function tenderDateSortValue(p: ProjectListItem, key: StageSortKey): SortValue {
+  return key === 'nitDate' ? p.nitDate : p.lastUpdated;
+}
 
 const EXECUTION_STATUSES = ['Not Started', 'In Progress', 'Completed', 'On Hold', 'Delayed'];
 
@@ -609,10 +620,10 @@ function DashboardTab({
   };
 
   // Standard table sorting — same click-header / arrow-indicator pattern as
-  // the Projects section's table (bhaveshTask.md Task 3). Project Name /
-  // Division / NIT Date keep that two-state sort; the Delay column uses the
-  // three-state sort icon (Low→High, High→Low, back to the default order).
-  // One shared state, so only one column is sorted at a time.
+  // the Projects section's table (bhaveshTask.md Task 3). Project Name and
+  // Division keep that two-state sort; Delay, NIT Date and Last Updated use
+  // the three-state sort icon (descending → ascending → back to the default
+  // order). One shared state, so only one column is sorted at a time.
   const { sort, setSort, toggleSort, directionOf } = useTableSort<DashboardSortKey>();
   const onSort = (key: DashboardSortKey): void =>
     setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
@@ -639,12 +650,16 @@ function DashboardTab({
       // Per-column filters.
       if (!textMatches(colFilters.projectName ?? '', p.projectName)) return false;
       if (!selectMatches(colFilters.division ?? '', divisionNameOf(p, lookups))) return false;
+      if (!textMatches(colFilters.department ?? '', p.sponsoringDept)) return false;
+      if (!textMatches(colFilters.agreementNumber ?? '', p.agreementNumber)) return false;
       if (!textMatches(colFilters.contractor ?? '', p.contractor)) return false;
       if (!textMatches(colFilters.nitNumber ?? '', p.nitNumber)) return false;
       if (!textMatches(colFilters.nitDate ?? '', p.nitDate)) return false;
       if (!textMatches(colFilters.lastUpdated ?? '', p.lastUpdated?.slice(0, 10))) return false;
       if (!textMatches(colFilters.remark ?? '', p.remark)) return false;
-      if (!selectMatches(colFilters.subStage ?? '', p.tenderSubStage)) return false;
+      // Same value the cell shows: a project with no sub-stage yet is listed
+      // under the first one.
+      if (!selectMatches(colFilters.subStage ?? '', p.tenderSubStage ?? FIRST_TENDER_SUB_STAGE)) return false;
 
       // Prominent above-table dropdown filters.
       if (filterStatus && p.status !== filterStatus) return false;
@@ -671,13 +686,21 @@ function DashboardTab({
       switch (key) {
         case 'projectName': return p.projectName;
         case 'division': return divisionNameOf(p, lookups);
-        case 'nitDate': return p.nitDate;
+        case 'nitDate':
+        case 'lastUpdated': return tenderDateSortValue(p, key);
         // Same delay maths as the Delay filters; no target date → bottom.
         case 'delay': return delayDaysOf(p);
       }
     };
     return sortRows(filteredDrillProjects, sort, sortValue);
   }, [filteredDrillProjects, sort, lookups]);
+
+  // Current Sub-Stage filter options: the sub-stages the open list actually
+  // holds, in workflow order.
+  const subStageOptions = useMemo(() => {
+    const present = new Set(drillProjects.map((p) => p.tenderSubStage ?? FIRST_TENDER_SUB_STAGE));
+    return TENDER_SUB_STAGES.filter((s) => present.has(s));
+  }, [drillProjects]);
 
   const pendingActive = selectedStage === 'pending';
 
@@ -870,12 +893,20 @@ function DashboardTab({
                         options={divisionOptions.map((d) => ({ value: d, label: d }))}
                       />
                     </th>
-                    {/* Department / Agreement Number come from a per-row ProjectDetail
-                        fetch (not the list payload) — filtering on them would mean
-                        pre-fetching every row's detail just to filter, which the task's
-                        own "avoid unnecessary/inefficient API calls" guidance rules out. */}
-                    <th className="px-3 py-2 text-left">Department</th>
-                    <th className="px-3 py-2 text-left">Agreement Number</th>
+                    {/* Department (sponsoring department) and Agreement Number are
+                        part of the list payload, so they filter client-side with no
+                        extra requests. */}
+                    <th className="px-3 py-2 text-left align-top">
+                      <div>Department</div>
+                      <ColumnFilterText value={colFilters.department ?? ''} onChange={(v) => setColFilter('department', v)} />
+                    </th>
+                    <th className="px-3 py-2 text-left align-top">
+                      <div>Agreement Number</div>
+                      <ColumnFilterText
+                        value={colFilters.agreementNumber ?? ''}
+                        onChange={(v) => setColFilter('agreementNumber', v)}
+                      />
+                    </th>
                     <th className="px-3 py-2 text-left align-top">
                       <div>Contractor</div>
                       <ColumnFilterText value={colFilters.contractor ?? ''} onChange={(v) => setColFilter('contractor', v)} />
@@ -884,28 +915,27 @@ function DashboardTab({
                       <div>NIT Number</div>
                       <ColumnFilterText value={colFilters.nitNumber ?? ''} onChange={(v) => setColFilter('nitNumber', v)} />
                     </th>
-                    <th className="px-3 py-2 text-left align-top">
-                      <button type="button" onClick={() => onSort('nitDate')} className="cursor-pointer hover:text-[#1E3A5F]">
-                        NIT Date<span aria-hidden>{arrow('nitDate')}</span>
-                      </button>
+                    <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('nitDate'))}>
+                      <SortableHeading
+                        label="NIT Date"
+                        direction={directionOf('nitDate')}
+                        onToggle={() => toggleSort('nitDate')}
+                      />
                       <ColumnFilterText
                         value={colFilters.nitDate ?? ''}
                         onChange={(v) => setColFilter('nitDate', v)}
                         placeholder="e.g. 2026-08"
                       />
                     </th>
-                    {/* For a single stage every row shares the same value, so a
-                        filter would be all-or-nothing and the header stays plain.
-                        The pending roll-up mixes five stages, so it gets one. */}
+                    {/* Options are the sub-stages present in the open list: the
+                        pending roll-up mixes five, a single card lists its own. */}
                     <th className="px-3 py-2 text-left align-top">
                       <div>Current Sub-Stage</div>
-                      {isPending ? (
-                        <ColumnFilterSelect
-                          value={colFilters.subStage ?? ''}
-                          onChange={(v) => setColFilter('subStage', v)}
-                          options={PENDING_TENDER_SUB_STAGES.map((s) => ({ value: s, label: s }))}
-                        />
-                      ) : null}
+                      <ColumnFilterSelect
+                        value={colFilters.subStage ?? ''}
+                        onChange={(v) => setColFilter('subStage', v)}
+                        options={subStageOptions.map((s) => ({ value: s, label: s }))}
+                      />
                     </th>
                     <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('delay'))}>
                       {/* No `uppercase`: this header was already a button, so it
@@ -917,8 +947,12 @@ function DashboardTab({
                       />
                       <DelayColumnFilter buckets={delayBuckets} onToggle={toggleDelayBucket} />
                     </th>
-                    <th className="px-3 py-2 text-left align-top">
-                      <div>Last Updated</div>
+                    <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('lastUpdated'))}>
+                      <SortableHeading
+                        label="Last Updated"
+                        direction={directionOf('lastUpdated')}
+                        onToggle={() => toggleSort('lastUpdated')}
+                      />
                       <ColumnFilterText
                         value={colFilters.lastUpdated ?? ''}
                         onChange={(v) => setColFilter('lastUpdated', v)}
@@ -974,8 +1008,8 @@ function DashboardTab({
 }
 
 /**
- * Department + Agreement Number are on ProjectDetail (not on the list
- * endpoint) — pull them per row via cached RTK Query fetches.
+ * One drill-in row. Department and Agreement Number come straight from the
+ * list payload (they used to need a per-row ProjectDetail fetch).
  */
 function ProjectDrillRow({
   project, lookups, subStage, onOpenRemarks, onOpenProject,
@@ -986,7 +1020,6 @@ function ProjectDrillRow({
   onOpenRemarks: (project: ProjectListItem) => void;
   onOpenProject: (projectId: string) => void;
 }): JSX.Element {
-  const detail = useGetProjectQuery(project.projectId);
   const division = project.divisionId
     ? lookups?.divisions.find((d) => d.divisionId === project.divisionId)?.divisionName ?? '—'
     : '—';
@@ -1004,12 +1037,8 @@ function ProjectDrillRow({
         </button>
       </td>
       <td className="px-3 py-2 text-[#374151]">{division}</td>
-      <td className="px-3 py-2 text-[#374151]">
-        {detail.isLoading ? '…' : detail.data?.sponsoringDept ?? '—'}
-      </td>
-      <td className="px-3 py-2 text-[#374151]">
-        {detail.isLoading ? '…' : detail.data?.agreementNumber ?? '—'}
-      </td>
+      <td className="px-3 py-2 text-[#374151]">{project.sponsoringDept ?? '—'}</td>
+      <td className="px-3 py-2 text-[#374151]">{project.agreementNumber ?? '—'}</td>
       <td className="px-3 py-2 text-[#374151]">{project.contractor ?? '—'}</td>
       <td className="px-3 py-2">
         <NitReadOnly value={project.nitNumber} kind="number" />
@@ -1113,6 +1142,14 @@ function StagesTab({
       return true;
     });
   }, [projects, colFilters, lookups]);
+
+  // NIT Date / Last Updated three-state sort; the third click restores the
+  // sub-stage's own order. Selection still works on the filtered set.
+  const { sort: stageSort, toggleSort: toggleStageSort, directionOf: stageDirectionOf } = useTableSort<StageSortKey>();
+  const sortedProjects = useMemo(
+    () => sortRows(filteredProjects, stageSort, tenderDateSortValue),
+    [filteredProjects, stageSort],
+  );
 
   return (
     <div className="space-y-4">
@@ -1277,13 +1314,25 @@ function StagesTab({
                     <div>NIT Number</div>
                     <ColumnFilterText value={colFilters.nitNumber ?? ''} onChange={(v) => setColFilter('nitNumber', v)} />
                   </th>
-                  <th className="px-3 py-2 text-left align-top">NIT Date</th>
+                  <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(stageDirectionOf('nitDate'))}>
+                    <SortableHeading
+                      label="NIT Date"
+                      direction={stageDirectionOf('nitDate')}
+                      onToggle={() => toggleStageSort('nitDate')}
+                    />
+                  </th>
                   {isNitPublished ? (
                     <th className="px-3 py-2 text-left align-top">
                       <span className="sr-only">NIT actions</span>
                     </th>
                   ) : null}
-                  <th className="px-3 py-2 text-left align-top">Last Updated</th>
+                  <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(stageDirectionOf('lastUpdated'))}>
+                    <SortableHeading
+                      label="Last Updated"
+                      direction={stageDirectionOf('lastUpdated')}
+                      onToggle={() => toggleStageSort('lastUpdated')}
+                    />
+                  </th>
                   <th className="px-3 py-2 text-left align-top">Actions</th>
                 </tr>
               </thead>
@@ -1298,7 +1347,7 @@ function StagesTab({
                     </td>
                   </tr>
                 ) : (
-                  filteredProjects.map((p) => (
+                  sortedProjects.map((p) => (
                     <StageProjectRow
                       key={p.projectId}
                       project={p}

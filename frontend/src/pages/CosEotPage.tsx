@@ -64,10 +64,14 @@ const COS_COLUMNS: ToolbarColumn[] = [
 const COS_STORAGE_KEY = 'buidco.cosEot.columns.v2';
 
 /** Three-state sortable columns (bhaveshTask.md — CoS/EoT). */
-type CosSortKey = 'amount' | 'variation' | 'eotDays';
+type CosSortKey = 'cosDate' | 'amount' | 'variation' | 'eotDays';
 
 function cosSortValue(r: CosEotRecord, key: CosSortKey): SortValue {
   switch (key) {
+    case 'cosDate':
+      // ISO calendar dates (YYYY-MM-DD) order chronologically as text:
+      // descending = latest CoS first. A missing date sorts last.
+      return r.cosDate;
     case 'amount':
       return r.cosAmountCr;
     case 'variation':
@@ -338,7 +342,16 @@ export function CosEotPage(): JSX.Element {
                         <ColumnFilterText value={colFilters.cosNumber} onChange={(v) => setCol('cosNumber', v)} />
                       </th>
                     ) : null}
-                    {isVisible('cosDate') ? <th className="px-3 py-2 text-left align-top">CoS Date</th> : null}
+                    {isVisible('cosDate') ? (
+                      <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('cosDate'))}>
+                        <SortableHeading
+                          label="CoS Date"
+                          direction={directionOf('cosDate')}
+                          onToggle={() => toggleSort('cosDate')}
+                          className="uppercase"
+                        />
+                      </th>
+                    ) : null}
                     {isVisible('category') ? (
                       <th className="px-3 py-2 text-left align-top">
                         <div>Category</div>

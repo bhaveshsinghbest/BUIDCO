@@ -204,7 +204,6 @@ export interface ResetPasswordPayload {
 /* -------- Lookups -------- */
 
 export interface Lookups {
-  districts: Array<{ districtId: number; districtName: string }>;
   sectors: Array<{ sectorId: number; sectorName: string }>;
   /**
    * `tenderDashboardOnly` — a scheme such as MMSVY whose projects are shown
@@ -266,7 +265,6 @@ export interface FinancialSecurities {
 export interface PbgExpiryAlert {
   projectId: string;
   projectName: string | null;
-  districtId: number | null;
   city: string | null;
   pbgExpiryDate: string | null;
   daysLeft: number | null;
@@ -275,7 +273,6 @@ export interface PbgExpiryAlert {
 export interface InsuranceExpiryAlert {
   projectId: string;
   projectName: string | null;
-  districtId: number | null;
   city: string | null;
   insuranceExpiryDate: string | null;
   daysLeft: number | null;
@@ -343,15 +340,6 @@ export interface SectorSummaryRow {
   delayed: number;
 }
 
-export interface DistrictSummaryRow {
-  districtId: number;
-  districtName: string;
-  total: number;
-  completed: number;
-  delayed: number;
-  completionRatePct: number | null;
-}
-
 export interface DivisionSummaryRow {
   divisionId: number;
   divisionName: string;
@@ -394,7 +382,6 @@ export interface OutstandingGapRow {
   projectId: string;
   projectName: string | null;
   sectorId: number | null;
-  districtId: number | null;
   priority: string | null;
   remark: string | null;
   status: string | null;
@@ -413,8 +400,6 @@ export interface CosEotRecord {
   projectId: string;
   projectName: string | null;
   sectorId: number | null;
-  districtId: number | null;
-  /** Task 2 — the register shows Division; districtId is kept for other callers. */
   divisionId: number | null;
   cosNumber: string | null;
   cosDate: string | null;
@@ -437,11 +422,17 @@ export interface ProjectListItem {
   /** Column name stays `status`; UI label is "Execution Status" (Phase A §2). */
   status: string;
   sectorId: number | null;
-  districtId: number | null;
   divisionId: number | null;
   city: string | null;
   contractor: string | null;
   pd: string | null;
+  /**
+   * Sponsoring department and agreement number. The list endpoint returns
+   * the full project row, so these arrive with every list item (the Tender
+   * Dashboard filters on them without a per-row detail fetch).
+   */
+  sponsoringDept: string | null;
+  agreementNumber: string | null;
   /** @deprecated Soft-removed in Phase A; still returned for legacy round-trip. */
   projectStage: ProjectStage | null;
   projectStageV2: ProjectStageV2 | null;
@@ -507,7 +498,6 @@ export interface ProjectListItem {
 export interface ProjectDetail extends ProjectListItem {
   mainWork: string | null;
   physicalWorkProgressNote: string | null;
-  sponsoringDept: string | null;
   implementingAgency: string | null;
   sanctionDate: string | null;
   projectBrief: string | null;
@@ -516,7 +506,6 @@ export interface ProjectDetail extends ProjectListItem {
   delayReason: string | null;
   deptStuckAt: string | null;
   scheduledProgressPct: number | null;
-  agreementNumber: string | null;
   agreementDate: string | null;
   appointedDate: string | null;
   contractValueCr: number | null;
@@ -555,7 +544,6 @@ export interface ProjectUpsertPayload {
   projectName?: string;
   sectorId?: number | null;
   city?: string | null;
-  districtId?: number | null;
   divisionId?: number | null;
   contractor?: string | null;
   pd?: string | null;

@@ -38,7 +38,7 @@ export function SortIcon({ direction }: { direction: SortDirection | null }): JS
  * icon form one button, so the whole label is a comfortable tap target on
  * touch screens without making the column any wider than label + icon.
  *
- * Each click moves default → ascending → descending → default. The caller
+ * Each click moves default → descending → ascending → default. The caller
  * keeps the state (hooks/useTableSort.ts) and should also set `aria-sort` on
  * the surrounding <th> (lib/tableSort.ts → ariaSortOf).
  *
@@ -60,11 +60,11 @@ export function SortableHeading({
   const state =
     direction === 'asc' ? 'sorted ascending' : direction === 'desc' ? 'sorted descending' : 'default order';
   const next =
-    direction === 'asc'
-      ? 'Sort descending'
-      : direction === 'desc'
+    direction === 'desc'
+      ? 'Sort ascending'
+      : direction === 'asc'
         ? 'Clear sorting (restore default order)'
-        : 'Sort ascending';
+        : 'Sort descending';
   return (
     <button
       type="button"

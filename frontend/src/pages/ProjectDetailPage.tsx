@@ -57,9 +57,6 @@ export function ProjectDetailPage(): JSX.Element {
   const sectorName = project.sectorId
     ? lookups.data?.sectors.find((s) => s.sectorId === project.sectorId)?.sectorName
     : null;
-  const districtName = project.districtId
-    ? lookups.data?.districts.find((d) => d.districtId === project.districtId)?.districtName
-    : null;
   const schemeNames = (project.schemes ?? []).map(
     (id) => lookups.data?.schemes.find((s) => s.schemeId === id)?.schemeName ?? `#${id}`,
   );
@@ -74,7 +71,6 @@ export function ProjectDetailPage(): JSX.Element {
                 ← All projects
               </NavLink>
               {sectorName ? <span className="ml-2 text-[#6B7280]">{sectorName}</span> : null}
-              {districtName ? <span className="ml-2 text-[#6B7280]">· {districtName}</span> : null}
             </p>
             <h1 className="break-words text-xl font-bold tracking-tight text-[#111827]">
               {project.projectName}
@@ -135,7 +131,6 @@ export function ProjectDetailPage(): JSX.Element {
             <FieldGrid
               fields={[
                 { label: 'City', value: project.city },
-                { label: 'District', value: districtName },
                 { label: 'Sector', value: sectorName },
                 {
                   label: 'Scheme(s)',

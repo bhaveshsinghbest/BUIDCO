@@ -65,7 +65,6 @@ function getProjectFieldValue(
   asDetail: ProjectDetail | null,
   ctx: LookupCtx,
 ): string {
-  const districtName = p.districtId ? (ctx.districtById.get(p.districtId) ?? null) : null;
   const divisionRow = p.divisionId ? (ctx.divisionById.get(p.divisionId) ?? null) : null;
   const sectorName = p.sectorId ? (ctx.sectorById.get(p.sectorId) ?? null) : null;
   const schemeNames = p.schemes.map((id) => ctx.schemeById.get(id) ?? `#${id}`);
@@ -87,7 +86,6 @@ function getProjectFieldValue(
     case 'agencyContractor': return p.contractor ?? '—';
     case 'pdName': return p.pd ?? '—';
     case 'city': return p.city ?? '—';
-    case 'district': return districtName ?? '—';
     case 'division': return divisionRow?.name ?? '—';
     case 'region': return divisionRow?.regionName ?? '—';
     case 'sector': return sectorName ?? '—';

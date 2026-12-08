@@ -46,8 +46,6 @@ import { db, pool } from './client.js';
 import { assertDemoSeedingAllowed } from './seedGuard.js';
 import {
   cosEotItem,
-  district,
-  division,
   project,
   projectFundsUc,
   projectMilestone,
@@ -95,18 +93,6 @@ function addMonths(iso: string, months: number): string {
   const d = new Date(iso + 'T00:00:00Z');
   d.setUTCMonth(d.getUTCMonth() + Math.round(months));
   return d.toISOString().slice(0, 10);
-}
-
-const DISTRICT_NAME_FIXUPS: Record<string, string> = {
-  Goplaganj: 'Gopalganj',
-  Smastipur: 'Samastipur',
-  Sitamarahi: 'Sitamarhi',
-  Siwaan: 'Siwan',
-  Purnea: 'Purnia',
-};
-function districtNameForDivision(divisionName: string): string {
-  if (divisionName.startsWith('Patna')) return 'Patna';
-  return DISTRICT_NAME_FIXUPS[divisionName] ?? divisionName;
 }
 
 const BANKS = ['State Bank of India', 'Punjab National Bank', 'Bank of Baroda', 'Union Bank of India', 'Central Bank of India', 'UCO Bank'];
@@ -181,18 +167,11 @@ const DEPT_STUCK_AT = [
 
 type ProjectRow = typeof project.$inferSelect;
 
-async function fillCoreFields(p: ProjectRow, districtIdByName: Map<string, number>): Promise<void> {
+async function fillCoreFields(p: ProjectRow): Promise<void> {
   const seed = seedFromId(p.projectId);
   const patch: Record<string, unknown> = {};
   const isUnfavourable = p.status === 'Delayed' || p.status === 'On Hold';
 
-  if (!p.districtId && p.divisionId) {
-    const [divRow] = await db.select().from(division).where(eq(division.divisionId, p.divisionId)).limit(1);
-    if (divRow) {
-      const distId = districtIdByName.get(districtNameForDivision(divRow.divisionName));
-      if (distId) patch.districtId = distId;
-    }
-  }
   if (!p.sanctionDate) patch.sanctionDate = addDays(p.plannedEndDate ?? '2026-12-31', -540 - (seed % 200));
   if (!p.contractor) patch.contractor = pick(OM_AGENCIES, seed);
   if (!p.contractType) patch.contractType = 'Work Contract';
@@ -425,11 +404,8 @@ async function main(): Promise<void> {
   const dummy = rows.filter((r) => DUMMY_NAME_PATTERN.test(r.projectName));
   process.stdout.write(`Processing ${dummy.length} dummy projects...\n`);
 
-  const districts = await db.select().from(district);
-  const districtIdByName = new Map(districts.map((d) => [d.districtName, d.districtId]));
-
   for (const p of dummy) {
-    await fillCoreFields(p, districtIdByName);
+    await fillCoreFields(p);
   }
 
   const afterCore = (await db.select().from(project)).filter((r) => DUMMY_NAME_PATTERN.test(r.projectName));

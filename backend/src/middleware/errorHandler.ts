@@ -63,7 +63,7 @@ function asBodyParserError(
  * Classify a Postgres error that was caused by the client's input.
  *
  * Request schemas catch almost everything, but a few faults are only
- * detectable by the database: a district/scheme id that doesn't exist
+ * detectable by the database: a division/scheme id that doesn't exist
  * (FK), a duplicate unique value, a CHECK constraint, a value past the
  * column's precision. Those reported themselves as HTTP 500 "internal"
  * failures — misleading for callers (5xx reads as "retry me") and noise in

@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { userRoles, type UserRole } from '../db/enums.js';
@@ -196,10 +196,19 @@ export async function createUser(input: CreateUserInput, actor: AuditActor): Pro
     const [existing] = await tx
       .select()
       .from(appUser)
-      .where(eq(appUser.username, input.username))
+      // Case-insensitive: 'Admin' and 'admin' as two accounts would let one
+      // user pass for another in user lists and the audit log. Sign-in itself
+      // stays an exact match, so existing accounts are unaffected.
+      .where(sql`lower(${appUser.username}) = lower(${input.username})`)
       .limit(1);
     if (existing) {
-      throw new HttpError(409, 'USERNAME_TAKEN', `Username ${input.username} already exists`);
+      throw new HttpError(
+        409,
+        'USERNAME_TAKEN',
+        existing.username === input.username
+          ? `Username ${input.username} already exists`
+          : `Username ${input.username} is too close to the existing username ${existing.username} (only upper/lower case differs)`,
+      );
     }
     // MD/Admin default to all CRUD on. Viewer/PD default to off unless explicit.
     const defaultFlags = input.role === 'Viewer' || input.role === 'PD' ? false : true;

@@ -9,7 +9,6 @@ function makeDetail(overrides: Partial<ProjectDetail> = {}): ProjectDetail {
     projectName: 'Test Project',
     status: 'In Progress',
     sectorId: 2,
-    districtId: 5,
     divisionId: null,
     city: 'Patna',
     contractor: 'BUIDCO',

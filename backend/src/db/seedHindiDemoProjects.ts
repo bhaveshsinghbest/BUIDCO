@@ -33,7 +33,7 @@
 import { inArray, sql } from 'drizzle-orm';
 import { db } from './client.js';
 import { assertDemoSeedingAllowed } from './seedGuard.js';
-import { district, division, project, projectScheme, scheme, sector } from './schema.js';
+import { division, project, projectScheme, scheme, sector } from './schema.js';
 
 /**
  * The only ids this script will ever touch.
@@ -55,7 +55,7 @@ interface Spec {
   id: string;
   /** Hindi project name — the thing an English query has to find. */
   name: string;
-  /** English district name, resolved to an id at run time. */
+  /** English place name, used to pick the project's division at run time. */
   districtName: string;
   /** Hindi city name, so the city column is Hindi too. */
   cityHi: string;
@@ -221,9 +221,6 @@ async function remove(): Promise<void> {
 
 async function seed(): Promise<void> {
   /* ---- resolve lookups by name ---- */
-  const districts = new Map(
-    (await db.select().from(district)).map((d) => [d.districtName, d.districtId]),
-  );
   const divisions = await db.select().from(division);
   const sectors = new Map((await db.select().from(sector)).map((s) => [s.sectorName, s.sectorId]));
   const schemes = new Map((await db.select().from(scheme)).map((s) => [s.schemeName, s.schemeId]));
@@ -253,7 +250,6 @@ async function seed(): Promise<void> {
   const base = '2024-04-01';
   const rows = SPECS.map((s, i) => {
     const n = i + 1;
-    const districtId = districts.get(s.districtName) ?? null;
     const sanction = shiftDate(base, n * 11);
     const agreement = shiftDate(sanction, 30);
     const appointed = shiftDate(agreement, 14);
@@ -268,7 +264,6 @@ async function seed(): Promise<void> {
       projectName: s.name,
       sectorId: sectors.get(s.sectorName) ?? null,
       city: s.cityHi,
-      districtId,
       divisionId: divisionFor(s.districtName),
       contractor: CONTRACTORS[i % CONTRACTORS.length]!,
       pd: PDS[i % PDS.length]!,

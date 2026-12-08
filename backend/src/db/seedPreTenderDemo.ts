@@ -27,7 +27,6 @@ import { db, pool } from './client.js';
 import { assertDemoSeedingAllowed } from './seedGuard.js';
 import {
   auditLog,
-  district,
   division,
   preTenderDocument,
   preTenderStageHistory,
@@ -76,7 +75,6 @@ const PMC = 'Patna Municipal Corporation';
 interface Ref {
   name: string;
   division: string;
-  district: string;
   sector: 'Sewerage' | 'SWD' | 'Water Supply' | 'Crematorium' | 'Others';
   schemes: string[];
   dept: string;
@@ -84,57 +82,57 @@ interface Ref {
 }
 
 const REFS: Ref[] = [
-  { name: 'Darbhanga Sewerage Network Phase-II', division: 'Darbhanga', district: 'Darbhanga', sector: 'Sewerage', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [120, 180] },
-  { name: 'Gaya Storm Water Drainage Zone-3', division: 'Gaya', district: 'Gaya', sector: 'SWD', schemes: ['STATE FUNDED'], dept: UDHD, cost: [45, 80] },
-  { name: 'Purnea Water Supply Augmentation', division: 'Purnea', district: 'Purnia', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [60, 95] },
-  { name: 'Bhagalpur Electric Crematorium, Barari Ghat', division: 'Bhagalpur', district: 'Bhagalpur', sector: 'Crematorium', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [6, 11] },
-  { name: 'Muzaffarpur STP 25 MLD, Akhara Ghat', division: 'Muzaffarpur', district: 'Muzaffarpur', sector: 'Sewerage', schemes: ['Namami Gange'], dept: NMCG, cost: [140, 190] },
-  { name: 'Patna Interception & Diversion, Digha', division: 'Patna West', district: 'Patna', sector: 'Sewerage', schemes: ['Namami Gange'], dept: NMCG, cost: [200, 260] },
-  { name: 'Begusarai Riverfront Development, Simaria Ghat', division: 'Begusarai', district: 'Begusarai', sector: 'Others', schemes: ['Namami Gange', 'Pragati Yatra'], dept: NMCG, cost: [35, 70] },
-  { name: 'Ara Storm Water Drainage Network', division: 'Bhojpur', district: 'Bhojpur', sector: 'SWD', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [40, 75] },
-  { name: 'Chhapra Water Supply Scheme Phase-I', division: 'Saran', district: 'Saran', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [55, 90] },
-  { name: 'Hajipur Sewerage Network & STP', division: 'Vaishali', district: 'Vaishali', sector: 'Sewerage', schemes: ['Namami Gange'], dept: NMCG, cost: [110, 160] },
-  { name: 'Munger Ganga Ghats Development', division: 'Munger', district: 'Munger', sector: 'Others', schemes: ['Namami Gange'], dept: NMCG, cost: [25, 45] },
-  { name: 'Katihar Drain Rejuvenation & Desilting', division: 'Katihar', district: 'Katihar', sector: 'SWD', schemes: ['STATE FUNDED'], dept: UDHD, cost: [12, 28] },
-  { name: 'Saharsa 24x7 Water Supply Pilot Zone', division: 'Saharsa', district: 'Saharsa', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [38, 62] },
-  { name: 'Sitamarhi Integrated Solid Waste Processing Plant', division: 'Sitamarahi', district: 'Sitamarhi', sector: 'Others', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [22, 40] },
-  { name: 'Motihari Moti Jheel Rejuvenation', division: 'East Champaran', district: 'East Champaran', sector: 'Others', schemes: ['Pragati Yatra'], dept: UDHD, cost: [18, 34] },
-  { name: 'Bettiah Storm Water Drainage', division: 'West Champaran', district: 'West Champaran', sector: 'SWD', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [30, 55] },
-  { name: 'Bihar Sharif Water Supply Augmentation', division: 'Nalanda', district: 'Nalanda', sector: 'Water Supply', schemes: ['AMRUT 2.0', 'SAAT NISHCHAY'], dept: UDHD, cost: [48, 80] },
-  { name: 'Rajgir Sewerage Network Phase-I', division: 'Nalanda', district: 'Nalanda', sector: 'Sewerage', schemes: ['STATE FUNDED'], dept: UDHD, cost: [70, 110] },
-  { name: 'Buxar Interception & Diversion of Drains', division: 'Buxar', district: 'Buxar', sector: 'Sewerage', schemes: ['Namami Gange'], dept: NMCG, cost: [60, 95] },
-  { name: 'Kishanganj Water Supply Scheme', division: 'Kishanganj', district: 'Kishanganj', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [32, 58] },
-  { name: 'Araria Electric Crematorium', division: 'Araria', district: 'Araria', sector: 'Crematorium', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [5, 9] },
-  { name: 'Madhubani Ganga Sagar Pond Rejuvenation', division: 'Madhubani', district: 'Madhubani', sector: 'Others', schemes: ['Pragati Yatra'], dept: UDHD, cost: [10, 22] },
-  { name: 'Samastipur Storm Water Drainage', division: 'Smastipur', district: 'Samastipur', sector: 'SWD', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [35, 60] },
-  { name: 'Siwan Water Supply Scheme', division: 'Siwaan', district: 'Siwan', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [40, 70] },
-  { name: 'Gopalganj Drainage Network', division: 'Goplaganj', district: 'Gopalganj', sector: 'SWD', schemes: ['STATE FUNDED'], dept: UDHD, cost: [20, 38] },
-  { name: 'Jehanabad Sewerage Scheme', division: 'Jehanabad', district: 'Jehanabad', sector: 'Sewerage', schemes: ['STATE FUNDED'], dept: UDHD, cost: [55, 85] },
-  { name: 'Aurangabad Water Supply Augmentation', division: 'Aurangabad', district: 'Aurangabad', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [36, 60] },
-  { name: 'Nawada Storm Water Drainage', division: 'Nawada', district: 'Nawada', sector: 'SWD', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [28, 50] },
-  { name: 'Sasaram Water Supply Scheme', division: 'Rohtas', district: 'Rohtas', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [42, 72] },
-  { name: 'Dehri-on-Sone Riverfront Development', division: 'Rohtas', district: 'Rohtas', sector: 'Others', schemes: ['Pragati Yatra'], dept: UDHD, cost: [24, 46] },
-  { name: 'Lakhisarai Electric Crematorium', division: 'Lakhisarai', district: 'Lakhisarai', sector: 'Crematorium', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [5, 8] },
-  { name: 'Jamui Urban Park & Open Space Development', division: 'Jamui', district: 'Jamui', sector: 'Others', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [8, 16] },
-  { name: 'Supaul Water Supply Scheme', division: 'Supaul', district: 'Supaul', sector: 'Water Supply', schemes: ['AMRUT 1.0'], dept: UDHD, cost: [30, 50] },
-  { name: 'Madhepura Drainage Network', division: 'Madhepura', district: 'Madhepura', sector: 'SWD', schemes: ['STATE FUNDED'], dept: UDHD, cost: [18, 34] },
-  { name: 'Khagaria Storm Water Drainage', division: 'Khagaria', district: 'Khagaria', sector: 'SWD', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [22, 40] },
-  { name: 'Sheikhpura Water Supply Scheme', division: 'Sheikhpura', district: 'Sheikhpura', sector: 'Water Supply', schemes: ['AMRUT 1.0'], dept: UDHD, cost: [20, 36] },
-  { name: 'Arwal Electric Crematorium', division: 'Arwal', district: 'Arwal', sector: 'Crematorium', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [4, 8] },
-  { name: 'Bhabua Water Supply Augmentation', division: 'Kaimur', district: 'Kaimur', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [26, 44] },
-  { name: 'Banka Storm Water Drainage', division: 'Banka', district: 'Banka', sector: 'SWD', schemes: ['STATE FUNDED'], dept: UDHD, cost: [16, 30] },
-  { name: 'Sheohar Water Supply Scheme', division: 'Sheohar', district: 'Sheohar', sector: 'Water Supply', schemes: ['AMRUT 1.0'], dept: UDHD, cost: [14, 26] },
-  { name: 'Hajipur Konhara Ghat Development', division: 'Vaishali', district: 'Vaishali', sector: 'Others', schemes: ['Namami Gange'], dept: NMCG, cost: [18, 32] },
-  { name: 'Patna Saidpur Nala Covering & Road', division: 'Patna Kankarbagh', district: 'Patna', sector: 'SWD', schemes: ['Patna Smart City'], dept: PMC, cost: [60, 95] },
-  { name: 'Patna Bakarganj Nala Rejuvenation', division: 'Patna Bankipur', district: 'Patna', sector: 'SWD', schemes: ['Patna Smart City'], dept: PMC, cost: [40, 70] },
-  { name: 'Danapur Water Supply Augmentation', division: 'Patna West', district: 'Patna', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [50, 85] },
-  { name: 'Phulwari Sharif Sewerage Network', division: 'Patna Patliputra', district: 'Patna', sector: 'Sewerage', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [90, 140] },
-  { name: 'Bodh Gaya Storm Water Drainage', division: 'Gaya', district: 'Gaya', sector: 'SWD', schemes: ['Pragati Yatra'], dept: UDHD, cost: [30, 52] },
-  { name: 'Bhagalpur 24x7 Water Supply Zone-2', division: 'Bhagalpur', district: 'Bhagalpur', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [58, 92] },
-  { name: 'Darbhanga Harahi Pond Rejuvenation', division: 'Darbhanga', district: 'Darbhanga', sector: 'Others', schemes: ['Pragati Yatra'], dept: UDHD, cost: [9, 18] },
-  { name: 'Muzaffarpur Sikandarpur Lake Development', division: 'Muzaffarpur', district: 'Muzaffarpur', sector: 'Others', schemes: ['Pragati Yatra'], dept: UDHD, cost: [15, 28] },
-  { name: 'Purnea Electric Crematorium', division: 'Purnea', district: 'Purnia', sector: 'Crematorium', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [5, 9] },
-  { name: 'Patna City Gai Ghat Sewerage', division: 'Patna City', district: 'Patna', sector: 'Sewerage', schemes: ['Namami Gange'], dept: NMCG, cost: [130, 180] },
+  { name: 'Darbhanga Sewerage Network Phase-II', division: 'Darbhanga', sector: 'Sewerage', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [120, 180] },
+  { name: 'Gaya Storm Water Drainage Zone-3', division: 'Gaya', sector: 'SWD', schemes: ['STATE FUNDED'], dept: UDHD, cost: [45, 80] },
+  { name: 'Purnea Water Supply Augmentation', division: 'Purnea', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [60, 95] },
+  { name: 'Bhagalpur Electric Crematorium, Barari Ghat', division: 'Bhagalpur', sector: 'Crematorium', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [6, 11] },
+  { name: 'Muzaffarpur STP 25 MLD, Akhara Ghat', division: 'Muzaffarpur', sector: 'Sewerage', schemes: ['Namami Gange'], dept: NMCG, cost: [140, 190] },
+  { name: 'Patna Interception & Diversion, Digha', division: 'Patna West', sector: 'Sewerage', schemes: ['Namami Gange'], dept: NMCG, cost: [200, 260] },
+  { name: 'Begusarai Riverfront Development, Simaria Ghat', division: 'Begusarai', sector: 'Others', schemes: ['Namami Gange', 'Pragati Yatra'], dept: NMCG, cost: [35, 70] },
+  { name: 'Ara Storm Water Drainage Network', division: 'Bhojpur', sector: 'SWD', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [40, 75] },
+  { name: 'Chhapra Water Supply Scheme Phase-I', division: 'Saran', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [55, 90] },
+  { name: 'Hajipur Sewerage Network & STP', division: 'Vaishali', sector: 'Sewerage', schemes: ['Namami Gange'], dept: NMCG, cost: [110, 160] },
+  { name: 'Munger Ganga Ghats Development', division: 'Munger', sector: 'Others', schemes: ['Namami Gange'], dept: NMCG, cost: [25, 45] },
+  { name: 'Katihar Drain Rejuvenation & Desilting', division: 'Katihar', sector: 'SWD', schemes: ['STATE FUNDED'], dept: UDHD, cost: [12, 28] },
+  { name: 'Saharsa 24x7 Water Supply Pilot Zone', division: 'Saharsa', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [38, 62] },
+  { name: 'Sitamarhi Integrated Solid Waste Processing Plant', division: 'Sitamarahi', sector: 'Others', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [22, 40] },
+  { name: 'Motihari Moti Jheel Rejuvenation', division: 'East Champaran', sector: 'Others', schemes: ['Pragati Yatra'], dept: UDHD, cost: [18, 34] },
+  { name: 'Bettiah Storm Water Drainage', division: 'West Champaran', sector: 'SWD', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [30, 55] },
+  { name: 'Bihar Sharif Water Supply Augmentation', division: 'Nalanda', sector: 'Water Supply', schemes: ['AMRUT 2.0', 'SAAT NISHCHAY'], dept: UDHD, cost: [48, 80] },
+  { name: 'Rajgir Sewerage Network Phase-I', division: 'Nalanda', sector: 'Sewerage', schemes: ['STATE FUNDED'], dept: UDHD, cost: [70, 110] },
+  { name: 'Buxar Interception & Diversion of Drains', division: 'Buxar', sector: 'Sewerage', schemes: ['Namami Gange'], dept: NMCG, cost: [60, 95] },
+  { name: 'Kishanganj Water Supply Scheme', division: 'Kishanganj', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [32, 58] },
+  { name: 'Araria Electric Crematorium', division: 'Araria', sector: 'Crematorium', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [5, 9] },
+  { name: 'Madhubani Ganga Sagar Pond Rejuvenation', division: 'Madhubani', sector: 'Others', schemes: ['Pragati Yatra'], dept: UDHD, cost: [10, 22] },
+  { name: 'Samastipur Storm Water Drainage', division: 'Smastipur', sector: 'SWD', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [35, 60] },
+  { name: 'Siwan Water Supply Scheme', division: 'Siwaan', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [40, 70] },
+  { name: 'Gopalganj Drainage Network', division: 'Goplaganj', sector: 'SWD', schemes: ['STATE FUNDED'], dept: UDHD, cost: [20, 38] },
+  { name: 'Jehanabad Sewerage Scheme', division: 'Jehanabad', sector: 'Sewerage', schemes: ['STATE FUNDED'], dept: UDHD, cost: [55, 85] },
+  { name: 'Aurangabad Water Supply Augmentation', division: 'Aurangabad', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [36, 60] },
+  { name: 'Nawada Storm Water Drainage', division: 'Nawada', sector: 'SWD', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [28, 50] },
+  { name: 'Sasaram Water Supply Scheme', division: 'Rohtas', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [42, 72] },
+  { name: 'Dehri-on-Sone Riverfront Development', division: 'Rohtas', sector: 'Others', schemes: ['Pragati Yatra'], dept: UDHD, cost: [24, 46] },
+  { name: 'Lakhisarai Electric Crematorium', division: 'Lakhisarai', sector: 'Crematorium', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [5, 8] },
+  { name: 'Jamui Urban Park & Open Space Development', division: 'Jamui', sector: 'Others', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [8, 16] },
+  { name: 'Supaul Water Supply Scheme', division: 'Supaul', sector: 'Water Supply', schemes: ['AMRUT 1.0'], dept: UDHD, cost: [30, 50] },
+  { name: 'Madhepura Drainage Network', division: 'Madhepura', sector: 'SWD', schemes: ['STATE FUNDED'], dept: UDHD, cost: [18, 34] },
+  { name: 'Khagaria Storm Water Drainage', division: 'Khagaria', sector: 'SWD', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [22, 40] },
+  { name: 'Sheikhpura Water Supply Scheme', division: 'Sheikhpura', sector: 'Water Supply', schemes: ['AMRUT 1.0'], dept: UDHD, cost: [20, 36] },
+  { name: 'Arwal Electric Crematorium', division: 'Arwal', sector: 'Crematorium', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [4, 8] },
+  { name: 'Bhabua Water Supply Augmentation', division: 'Kaimur', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [26, 44] },
+  { name: 'Banka Storm Water Drainage', division: 'Banka', sector: 'SWD', schemes: ['STATE FUNDED'], dept: UDHD, cost: [16, 30] },
+  { name: 'Sheohar Water Supply Scheme', division: 'Sheohar', sector: 'Water Supply', schemes: ['AMRUT 1.0'], dept: UDHD, cost: [14, 26] },
+  { name: 'Hajipur Konhara Ghat Development', division: 'Vaishali', sector: 'Others', schemes: ['Namami Gange'], dept: NMCG, cost: [18, 32] },
+  { name: 'Patna Saidpur Nala Covering & Road', division: 'Patna Kankarbagh', sector: 'SWD', schemes: ['Patna Smart City'], dept: PMC, cost: [60, 95] },
+  { name: 'Patna Bakarganj Nala Rejuvenation', division: 'Patna Bankipur', sector: 'SWD', schemes: ['Patna Smart City'], dept: PMC, cost: [40, 70] },
+  { name: 'Danapur Water Supply Augmentation', division: 'Patna West', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [50, 85] },
+  { name: 'Phulwari Sharif Sewerage Network', division: 'Patna Patliputra', sector: 'Sewerage', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [90, 140] },
+  { name: 'Bodh Gaya Storm Water Drainage', division: 'Gaya', sector: 'SWD', schemes: ['Pragati Yatra'], dept: UDHD, cost: [30, 52] },
+  { name: 'Bhagalpur 24x7 Water Supply Zone-2', division: 'Bhagalpur', sector: 'Water Supply', schemes: ['AMRUT 2.0'], dept: UDHD, cost: [58, 92] },
+  { name: 'Darbhanga Harahi Pond Rejuvenation', division: 'Darbhanga', sector: 'Others', schemes: ['Pragati Yatra'], dept: UDHD, cost: [9, 18] },
+  { name: 'Muzaffarpur Sikandarpur Lake Development', division: 'Muzaffarpur', sector: 'Others', schemes: ['Pragati Yatra'], dept: UDHD, cost: [15, 28] },
+  { name: 'Purnea Electric Crematorium', division: 'Purnea', sector: 'Crematorium', schemes: ['SAAT NISHCHAY'], dept: UDHD, cost: [5, 9] },
+  { name: 'Patna City Gai Ghat Sewerage', division: 'Patna City', sector: 'Sewerage', schemes: ['Namami Gange'], dept: NMCG, cost: [130, 180] },
 ];
 
 const CONSULTANTS = [
@@ -254,9 +252,8 @@ async function main(): Promise<void> {
     }
   }
 
-  const [divs, dists, schemes, sectors] = await Promise.all([
+  const [divs, schemes, sectors] = await Promise.all([
     db.select().from(division),
-    db.select().from(district),
     db.select().from(scheme),
     db.select().from(sector),
   ]);
@@ -273,7 +270,6 @@ async function main(): Promise<void> {
   const missing = new Set<string>();
   for (const ref of REFS.slice(0, total)) {
     if (!divs.some((r) => r.divisionName === ref.division)) missing.add(`division "${ref.division}"`);
-    if (!dists.some((r) => r.districtName === ref.district)) missing.add(`district "${ref.district}"`);
     if (!sectors.some((r) => r.sectorName === ref.sector)) missing.add(`sector "${ref.sector}"`);
     for (const s of ref.schemes) if (!schemes.some((r) => r.schemeName === s)) missing.add(`scheme "${s}"`);
   }
@@ -456,7 +452,6 @@ async function main(): Promise<void> {
           const input = createProjectSchema.parse({
             projectName: `${ref.name}${DEMO_SUFFIX}`,
             divisionId: idOf(divs, 'divisionName', 'divisionId', ref.division),
-            districtId: idOf(dists, 'districtName', 'districtId', ref.district),
             sectorId: idOf(sectors, 'sectorName', 'sectorId', ref.sector),
             schemes: ref.schemes.map((s) => idOf(schemes, 'schemeName', 'schemeId', s)),
             sponsoringDept: ref.dept,

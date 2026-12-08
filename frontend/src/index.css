@@ -57,3 +57,14 @@
     font-feature-settings: 'rlig' 1, 'calt' 1;
   }
 }
+
+/*
+ * A hidden Recharts tooltip keeps its last position when the window shrinks
+ * (a tablet rotated, a browser narrowed) and that invisible box widened the
+ * page, so it scrolled sideways. No chart lets its tooltip leave the chart
+ * area (allowEscapeViewBox is off everywhere), so clipping to the chart
+ * changes nothing that is visible.
+ */
+.recharts-wrapper {
+  overflow: hidden;
+}

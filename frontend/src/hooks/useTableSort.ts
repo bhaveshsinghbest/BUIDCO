@@ -11,7 +11,7 @@ export function useTableSort<K extends string>(
 ): {
   sort: SortState<K> | null;
   setSort: React.Dispatch<React.SetStateAction<SortState<K> | null>>;
-  /** Advances `key` through default → ascending → descending → default. */
+  /** Advances `key` through default → descending → ascending → default. */
   toggleSort: (key: K) => void;
   /** The column's current direction, or null when it is not the sorted column. */
   directionOf: (key: K) => SortDirection | null;

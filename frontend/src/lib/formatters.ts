@@ -54,11 +54,20 @@ export function formatDate(value: string | Date | null | undefined): string {
   return dateFmt.format(date);
 }
 
+/**
+ * Whole calendar days from `from` to `to`, counted on the user's own
+ * calendar: a 'YYYY-MM-DD' string is that day, and a Date counts as the day
+ * it falls on. The time of day does not matter, the same as the server's
+ * `date - CURRENT_DATE`. (Reading the string as midnight UTC and rounding
+ * made a date due tomorrow read "Expires TODAY" every evening after 17:30
+ * in India — QA-35.)
+ */
 export function daysBetween(from: Date | string, to: Date | string = new Date()): number {
-  const a = typeof from === 'string' ? new Date(from) : from;
-  const b = typeof to === 'string' ? new Date(to) : to;
-  const ms = b.getTime() - a.getTime();
-  return Math.round(ms / 86_400_000);
+  const day = (v: Date | string): number => {
+    const d = typeof v === 'string' ? toDisplayDate(v) : v;
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  };
+  return Math.round((day(to) - day(from)) / 86_400_000);
 }
 
 /** Clamp a value between 0 and 100, defaulting nulls to 0. */

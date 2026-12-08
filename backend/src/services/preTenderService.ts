@@ -698,13 +698,17 @@ export async function uploadBoqDocument(
       if (l.w.currentStage !== LAST_PRE_TENDER_STAGE) {
         throw new HttpError(409, 'PRE_TENDER_STAGE_NOT_CURRENT', 'The BOQ document is uploaded at the TS & BOQ Approval stage.');
       }
-      if (l.w.boqStatus === 'Approved') {
-        throw new HttpError(409, 'PRE_TENDER_APPROVED_LOCKED', 'The BOQ is already approved. Set BOQ Approval back to Pending to replace the document.');
-      }
       const [last] = await tx
         .select({ v: sql<number>`COALESCE(MAX(${preTenderDocument.version}), 0)::int` })
         .from(preTenderDocument)
         .where(and(eq(preTenderDocument.projectId, projectId), eq(preTenderDocument.docType, 'BOQ')));
+      // An approved BOQ's document is frozen. When the approval was recorded
+      // before any document was uploaded there is nothing to freeze yet, so
+      // the first upload is allowed — otherwise the project could not leave
+      // this stage without first withdrawing its approval.
+      if (l.w.boqStatus === 'Approved' && (last?.v ?? 0) > 0) {
+        throw new HttpError(409, 'PRE_TENDER_APPROVED_LOCKED', 'The BOQ is already approved. Set BOQ Approval back to Pending to replace the document.');
+      }
       const version = (last?.v ?? 0) + 1;
       // Earlier versions are kept, just no longer current.
       await tx

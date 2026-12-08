@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { useGetOmStatusQuery } from '../app/api/kpisApi';
-import { useGetLookupsQuery } from '../app/api/lookupsApi';
 import { ProjectProfileModal } from '../components/projects/ProjectProfileModal';
 import { Card, CardContent } from '../components/ui/card';
 import { Skeleton } from '../components/ui/skeleton';
@@ -75,7 +74,6 @@ const OM_EXPORT_COLUMNS: ExportColumn<OmExportRow>[] = [
 
 export function OmPage(): JSX.Element {
   const { data, isLoading } = useGetOmStatusQuery();
-  const { data: lookups } = useGetLookupsQuery();
 
   const [statusFilter, setStatusFilter] = useState<OmStatusFilter>('All');
   const [search, setSearch] = useState('');
@@ -300,8 +298,7 @@ export function OmPage(): JSX.Element {
           )}
           {!isLoading && items.length > 0 ? (
             <div className="border-t border-[#F3F4F6] bg-[#F9FAFB] px-4 py-2 text-[11px] text-[#6B7280]">
-              {filtered.length} of {items.length} shown ·
-              {lookups?.districts ? ' districts loaded' : ' loading district labels…'}
+              {filtered.length} of {items.length} shown
             </div>
           ) : null}
         </CardContent>

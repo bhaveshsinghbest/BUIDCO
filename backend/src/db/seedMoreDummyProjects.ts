@@ -1,6 +1,6 @@
 /**
  * bhaveshTask.md follow-up — "seed 10 more projects." Adds 10 new dummy
- * projects (Package 23-32) in districts/divisions not yet used by any
+ * projects (Package 23-32) in divisions not yet used by any
  * existing dummy project, spread across a deliberate mix of stages and
  * statuses so the portfolio gains real variety rather than more of the
  * same tender-stage records:
@@ -27,7 +27,7 @@
 import { eq } from 'drizzle-orm';
 import { db, pool } from './client.js';
 import { assertDemoSeedingAllowed } from './seedGuard.js';
-import { district, division, project, sector } from './schema.js';
+import { division, project, sector } from './schema.js';
 import { FINAL_TENDER_SUB_STAGE, type TenderSubStage } from './enums.js';
 import type { AuditActor } from '../lib/audit.js';
 import { createProject, updateProject } from '../services/projectsService.js';
@@ -141,10 +141,8 @@ async function main(): Promise<void> {
   await assertDemoSeedingAllowed('seedMoreDummyProjects');
   const sectorRows = await db.select().from(sector);
   const divisionRows = await db.select().from(division);
-  const districtRows = await db.select().from(district);
   const sectorByName = new Map(sectorRows.map((s) => [s.sectorName, s.sectorId]));
   const divisionByName = new Map(divisionRows.map((d) => [d.divisionName, d.divisionId]));
-  const districtByName = new Map(districtRows.map((d) => [d.districtName, d.districtId]));
 
   let created = 0;
   let skipped = 0;
@@ -165,16 +163,13 @@ async function main(): Promise<void> {
     const pd = PDS[i % PDS.length]!;
     const sectorId = sectorByName.get(spec.sectorName) ?? null;
     const divisionId = divisionByName.get(spec.divisionName) ?? null;
-    const districtId = districtByName.get(spec.divisionName) ?? null;
     if (!sectorId) process.stderr.write(`  ! sector "${spec.sectorName}" not found\n`);
     if (!divisionId) process.stderr.write(`  ! division "${spec.divisionName}" not found\n`);
-    if (!districtId) process.stderr.write(`  ! district "${spec.divisionName}" not found\n`);
 
     const input = createProjectSchema.parse({
       projectName: spec.projectName,
       sectorId,
       divisionId,
-      districtId,
       city: spec.city,
       contractor,
       pd,
@@ -182,7 +177,7 @@ async function main(): Promise<void> {
       contractType: 'Work Contract',
       sponsoringDept: 'Urban Development & Housing Department',
       implementingAgency: 'BUIDCO',
-      projectBrief: `${spec.sectorName} project in ${spec.city} seeded to broaden portfolio coverage across districts and lifecycle stages.`,
+      projectBrief: `${spec.sectorName} project in ${spec.city} seeded to broaden portfolio coverage across divisions and lifecycle stages.`,
       projectStageV2: 'Tender',
       status: spec.status,
       plannedEndDate: spec.plannedEndDate,

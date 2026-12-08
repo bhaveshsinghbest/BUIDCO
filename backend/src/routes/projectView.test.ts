@@ -33,7 +33,7 @@ const PROJECT_DATA_ENDPOINTS: Array<[method: 'get' | 'post', path: string]> = [
   ['get', `/api/projects/${PROJECT}/geo-photos`],
   ['get', `/api/projects/${PROJECT}/management-actions`],
   ['get', '/api/kpis/overview'],
-  ['get', '/api/kpis/district-summary'],
+  ['get', '/api/kpis/division-summary'],
   ['get', '/api/funds-uc'],
   ['get', '/api/mom'],
   ['get', '/api/pre-monsoon'],

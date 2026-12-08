@@ -66,6 +66,18 @@ describe('formatters', () => {
     it('is negative when the range flips', () => {
       expect(daysBetween('2026-07-10', '2026-07-01')).toBe(-9);
     });
+    it('counts calendar days whatever the time of day (QA-35)', () => {
+      for (const hour of [0, 6, 12, 17, 18, 21, 23]) {
+        const now = new Date(2026, 11, 8, hour, 59);
+        expect(daysBetween(now, '2026-12-09')).toBe(1);
+        expect(daysBetween(now, '2026-12-08')).toBe(0);
+        expect(daysBetween(now, '2026-12-07')).toBe(-1);
+        expect(daysBetween('2026-11-08', now)).toBe(30);
+      }
+    });
+    it('answers NaN for an impossible date', () => {
+      expect(daysBetween(new Date(2026, 1, 1), '2026-02-31')).toBeNaN();
+    });
   });
 
   describe('clampPct', () => {

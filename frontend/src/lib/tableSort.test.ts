@@ -12,21 +12,21 @@ import {
 } from './tableSort';
 
 describe('nextSortState — three-state cycle', () => {
-  it('goes default → asc → desc → default, then repeats', () => {
+  it('goes default → desc → asc → default, then repeats', () => {
     let s: SortState<'amount'> | null = null;
-    s = nextSortState(s, 'amount');
-    expect(s).toEqual({ key: 'amount', dir: 'asc' });
     s = nextSortState(s, 'amount');
     expect(s).toEqual({ key: 'amount', dir: 'desc' });
     s = nextSortState(s, 'amount');
+    expect(s).toEqual({ key: 'amount', dir: 'asc' });
+    s = nextSortState(s, 'amount');
     expect(s).toBeNull();
     s = nextSortState(s, 'amount');
-    expect(s).toEqual({ key: 'amount', dir: 'asc' });
+    expect(s).toEqual({ key: 'amount', dir: 'desc' });
   });
 
-  it('starts a different column at ascending', () => {
-    expect(nextSortState<'a' | 'b'>({ key: 'a', dir: 'desc' }, 'b')).toEqual({ key: 'b', dir: 'asc' });
-    expect(nextSortState<'a' | 'b'>({ key: 'a', dir: 'asc' }, 'b')).toEqual({ key: 'b', dir: 'asc' });
+  it('starts a different column at descending', () => {
+    expect(nextSortState<'a' | 'b'>({ key: 'a', dir: 'desc' }, 'b')).toEqual({ key: 'b', dir: 'desc' });
+    expect(nextSortState<'a' | 'b'>({ key: 'a', dir: 'asc' }, 'b')).toEqual({ key: 'b', dir: 'desc' });
   });
 });
 

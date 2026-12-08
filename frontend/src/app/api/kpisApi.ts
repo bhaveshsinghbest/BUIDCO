@@ -2,7 +2,6 @@ import { api } from '../api';
 import type {
   CosEotRecord,
   DelayStatusRow,
-  DistrictSummaryRow,
   FinancialSecurities,
   ItemsResponse,
   MgmtActionSummaryRow,
@@ -82,10 +81,6 @@ export const kpisApi = api.injectEndpoints({
       query: () => 'kpis/sector-summary',
       providesTags: ['Kpis'],
     }),
-    getDistrictSummary: build.query<ItemsResponse<DistrictSummaryRow>, void>({
-      query: () => 'kpis/district-summary',
-      providesTags: ['Kpis'],
-    }),
     getDivisionSummary: build.query<ItemsResponse<DivisionSummaryRow>, void>({
       query: () => 'kpis/division-summary',
       providesTags: ['Kpis'],
@@ -129,7 +124,6 @@ export const {
   useGetSchemeSummaryQuery,
   useGetSchemeKpiSummaryQuery,
   useGetSectorSummaryQuery,
-  useGetDistrictSummaryQuery,
   useGetDivisionSummaryQuery,
   useGetRegionSummaryQuery,
   useGetDelayStatusQuery,

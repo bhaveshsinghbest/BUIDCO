@@ -48,7 +48,7 @@ interface Town {
   lng: number;
 }
 
-/** City → district → BUIDCO division, as named in the lookup tables. */
+/** City → district (descriptive text only) → BUIDCO division, as named in the lookup table. */
 const TOWNS: Town[] = [
   { city: 'Patna', district: 'Patna', division: 'Patna Bankipur', lat: 25.594, lng: 85.137 },
   { city: 'Gaya', district: 'Gaya', division: 'Gaya', lat: 24.796, lng: 85.008 },
@@ -232,14 +232,12 @@ function buildRecord(i: number) {
 async function main(): Promise<void> {
   await assertDemoSeedingAllowed('seedMmsvyTenderProjects');
 
-  const [sectorRows, districtRows, divisionRows, schemeRows] = await Promise.all([
+  const [sectorRows, divisionRows, schemeRows] = await Promise.all([
     db.query.sector.findMany(),
-    db.query.district.findMany(),
     db.query.division.findMany(),
     db.query.scheme.findMany(),
   ]);
   const sectorByName = new Map(sectorRows.map((s) => [s.sectorName, s.sectorId]));
-  const districtByName = new Map(districtRows.map((d) => [d.districtName, d.districtId]));
   const divisionByName = new Map(divisionRows.map((d) => [d.divisionName, d.divisionId]));
   const mmsvy = schemeRows.find((s) => s.schemeName === MMSVY_SCHEME_NAME);
   if (!mmsvy) {
@@ -262,18 +260,16 @@ async function main(): Promise<void> {
     }
 
     const sectorId = sectorByName.get(rec.sectorName);
-    const districtId = districtByName.get(rec.town.district);
     const divisionId = divisionByName.get(rec.town.division);
-    if (!sectorId || !districtId || !divisionId) {
+    if (!sectorId || !divisionId) {
       throw new Error(
-        `Lookup missing for ${rec.input.projectName}: sector=${rec.sectorName} district=${rec.town.district} division=${rec.town.division}`,
+        `Lookup missing for ${rec.input.projectName}: sector=${rec.sectorName} division=${rec.town.division}`,
       );
     }
 
     const parsed = createProjectSchema.parse({
       ...rec.input,
       sectorId,
-      districtId,
       divisionId,
       schemes: [mmsvy.schemeId],
     });

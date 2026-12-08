@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   useGetDivisionSummaryQuery,
   useGetRegionSummaryQuery,
@@ -44,10 +44,9 @@ const METRIC_STATUS: Partial<Record<MetricKey, string>> = {
 };
 
 /**
- * Division-wise Summary (Phase B §7). Sibling to the District-wise Summary
- * page — reuses the same summary-card layout but groups the drill-in by
- * division and shows a region roll-up strip on top. Existing District page
- * remains unchanged per the user's "keep district, add division alongside".
+ * Division-wise Summary (Phase B §7) — summary-card layout grouped by
+ * division, with a region roll-up strip on top. (The District-wise page was
+ * removed with the District field, bhaveshTask.md §3, 08-Dec-2026.)
  */
 export function DivisionsPage(): JSX.Element {
   const regions = useGetRegionSummaryQuery();
@@ -56,6 +55,8 @@ export function DivisionsPage(): JSX.Element {
   const [sortKey, setSortKey] = useState<SortKey>('total');
   const [search, setSearch] = useState('');
   const [activeMetric, setActiveMetric] = useState<MetricKey | null>(null);
+  /** The division box whose project table is open beneath it (bhaveshTask.md §5). */
+  const [selectedDivisionId, setSelectedDivisionId] = useState<number | null>(null);
 
   const items = useMemo(() => summary.data?.items ?? [], [summary.data?.items]);
 
@@ -107,12 +108,20 @@ export function DivisionsPage(): JSX.Element {
     return list;
   }, [items, search, sortKey, regionFilter]);
 
+  // A region chip or the search box can take the open division out of the
+  // grid; close its table rather than leave it attached to nothing.
+  useEffect(() => {
+    if (selectedDivisionId !== null && !filtered.some((d) => d.divisionId === selectedDivisionId)) {
+      setSelectedDivisionId(null);
+    }
+  }, [filtered, selectedDivisionId]);
+
   return (
     <article className="space-y-4">
       <header>
         <h1 className="text-lg font-bold text-[#111827]">Division-wise Summary</h1>
         <p className="text-[12.5px] text-[#6B7280]">
-          Click a region chip to focus, then a division card to drill in.
+          Click a region chip to focus, then a division card to see its projects underneath it.
         </p>
       </header>
 
@@ -284,29 +293,49 @@ export function DivisionsPage(): JSX.Element {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {filtered.map((row, idx) => (
-            <SummaryCard
-              key={row.divisionId}
-              name={`${row.divisionName} · ${row.regionName}`}
-              color={CARD_COLORS[idx % CARD_COLORS.length] ?? '#1E3A5F'}
-              total={row.total}
-              completed={row.completed}
-              inProgress={row.inProgress}
-              delayed={row.delayed}
-              extraStat={
-                row.completionRatePct !== null
-                  ? { label: 'Completion', value: formatPercent(row.completionRatePct) }
-                  : undefined
-              }
-              active={false}
-              onClick={() => {
-                // No client-side drill-in modal yet — divisions are new. Deep-link
-                // to the project register with a division filter instead.
-                window.location.assign(`/projects?divisionId=${row.divisionId}`);
-              }}
-            />
-          ))}
+        /*
+          The selected division's table is a full-width grid item placed right
+          after its card. `grid-flow-row-dense` lets the cards that follow
+          backfill the rest of the selected card's row, so the table always
+          opens on the row directly beneath the clicked box — at any column
+          count (1 on phones, 2 on tablets, 4 on desktops) — and no other box
+          moves out of order.
+        */
+        <div className="grid grid-flow-row-dense grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {filtered.map((row, idx) => {
+            const isSelected = row.divisionId === selectedDivisionId;
+            return (
+              <Fragment key={row.divisionId}>
+                <SummaryCard
+                  name={`${row.divisionName} · ${row.regionName}`}
+                  color={CARD_COLORS[idx % CARD_COLORS.length] ?? '#1E3A5F'}
+                  total={row.total}
+                  completed={row.completed}
+                  inProgress={row.inProgress}
+                  delayed={row.delayed}
+                  extraStat={
+                    row.completionRatePct !== null
+                      ? { label: 'Completion', value: formatPercent(row.completionRatePct) }
+                      : undefined
+                  }
+                  active={isSelected}
+                  onClick={() => setSelectedDivisionId(isSelected ? null : row.divisionId)}
+                />
+                {isSelected ? (
+                  <div className="col-span-full" data-testid="division-projects">
+                    {/* Keyed by division: switching boxes starts the new
+                        table with fresh filters and sort. */}
+                    <DrillTable
+                      key={row.divisionId}
+                      divisionId={row.divisionId}
+                      labelOfContext={`${row.divisionName} Division · ${row.regionName}`}
+                      onClose={() => setSelectedDivisionId(null)}
+                    />
+                  </div>
+                ) : null}
+              </Fragment>
+            );
+          })}
         </div>
       )}
     </article>

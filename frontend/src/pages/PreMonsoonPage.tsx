@@ -12,8 +12,22 @@ import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
 import { Skeleton } from '../components/ui/skeleton';
 import { ColumnFilterText, ColumnFilterSelect, textMatches, selectMatches } from '../components/ui/ColumnFilter';
+import { SortableHeading } from '../components/ui/SortableHeading';
+import { useTableSort } from '../hooks/useTableSort';
+import { ariaSortOf, PRIORITY_SORT_ORDER, rankIn, sortRows, type SortValue } from '../lib/tableSort';
 import { cn } from '../lib/utils';
-import type { Priority } from '../types/api';
+import type { PreMonsoonItem, Priority } from '../types/api';
+
+type PreMonsoonSortKey = 'priority' | 'deadline';
+
+/**
+ * Deadline sorts by date (ISO YYYY-MM-DD orders chronologically as text;
+ * descending = latest first). Priority follows the app's priority sequence
+ * Low < Medium < High, so descending puts High first; N/A and blanks sort last.
+ */
+function preMonsoonSortValue(it: PreMonsoonItem, key: PreMonsoonSortKey): SortValue {
+  return key === 'deadline' ? it.deadlineDate : rankIn(PRIORITY_SORT_ORDER, it.priority);
+}
 
 const PRIORITIES: Priority[] = ['High', 'Medium', 'Low', 'N/A'];
 
@@ -52,6 +66,11 @@ export function PreMonsoonPage(): JSX.Element {
       ),
     [items, colFilters],
   );
+
+  // Sorting re-orders what the column filters let through; the third click
+  // restores the list's own order.
+  const { sort, toggleSort, directionOf } = useTableSort<PreMonsoonSortKey>();
+  const sortedItems = useMemo(() => sortRows(filteredItems, sort, preMonsoonSortValue), [filteredItems, sort]);
 
   const priorityFilterOptions = useMemo(
     () => PRIORITIES.map((p) => ({ value: p, label: p })),
@@ -202,20 +221,34 @@ export function PreMonsoonPage(): JSX.Element {
                         placeholder="Filter…"
                       />
                     </th>
-                    <th className="px-4 py-2 text-left">
-                      <div>Priority</div>
+                    <th className="px-4 py-2 text-left" aria-sort={ariaSortOf(directionOf('priority'))}>
+                      <div>
+                        <SortableHeading
+                          label="Priority"
+                          direction={directionOf('priority')}
+                          onToggle={() => toggleSort('priority')}
+                          className="uppercase"
+                        />
+                      </div>
                       <ColumnFilterSelect
                         value={colFilters.priority ?? ''}
                         onChange={(v) => setColFilter('priority', v)}
                         options={priorityFilterOptions}
                       />
                     </th>
-                    <th className="px-4 py-2 text-left">Deadline</th>
+                    <th className="px-4 py-2 text-left" aria-sort={ariaSortOf(directionOf('deadline'))}>
+                      <SortableHeading
+                        label="Deadline"
+                        direction={directionOf('deadline')}
+                        onToggle={() => toggleSort('deadline')}
+                        className="uppercase"
+                      />
+                    </th>
                     <RoleGateHead />
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredItems.map((it, idx) => {
+                  {sortedItems.map((it, idx) => {
                     const overdue = it.deadlineDate && it.deadlineDate < todayStr;
                     const isEditing = editingId === it.itemId;
                     return (

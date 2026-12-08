@@ -42,7 +42,7 @@ describe('SortableHeading', () => {
     { id: 'c', amount: 100 },
   ];
 
-  it('cycles ascending → descending → default order on repeated clicks', () => {
+  it('cycles descending → ascending → default order on repeated clicks', () => {
     render(<Harness rows={rows} />);
     const header = screen.getByRole('columnheader');
     const button = screen.getByRole('button', { name: /Amount/ });
@@ -51,12 +51,12 @@ describe('SortableHeading', () => {
     expect(header).toHaveAttribute('aria-sort', 'none');
 
     fireEvent.click(button);
-    expect(order()).toEqual(['a', 'b', 'c', 'none']);
-    expect(header).toHaveAttribute('aria-sort', 'ascending');
-
-    fireEvent.click(button);
     expect(order()).toEqual(['c', 'b', 'a', 'none']);
     expect(header).toHaveAttribute('aria-sort', 'descending');
+
+    fireEvent.click(button);
+    expect(order()).toEqual(['a', 'b', 'c', 'none']);
+    expect(header).toHaveAttribute('aria-sort', 'ascending');
 
     fireEvent.click(button);
     expect(order()).toEqual(['b', 'none', 'a', 'c']);
@@ -64,20 +64,20 @@ describe('SortableHeading', () => {
 
     // …and the cycle repeats.
     fireEvent.click(button);
-    expect(order()).toEqual(['a', 'b', 'c', 'none']);
+    expect(order()).toEqual(['c', 'b', 'a', 'none']);
   });
 
   it('shows the state on the icon and the next action in the tooltip', () => {
     const { container, rerender } = render(<SortableHeading label="Delay" direction={null} onToggle={() => {}} />);
     expect(container.querySelector('[data-sort-icon]')).toHaveAttribute('data-sort-icon', 'none');
-    expect(screen.getByRole('button')).toHaveAttribute('title', 'Sort ascending');
-
-    rerender(<SortableHeading label="Delay" direction="asc" onToggle={() => {}} />);
-    expect(container.querySelector('[data-sort-icon]')).toHaveAttribute('data-sort-icon', 'asc');
     expect(screen.getByRole('button')).toHaveAttribute('title', 'Sort descending');
 
     rerender(<SortableHeading label="Delay" direction="desc" onToggle={() => {}} />);
     expect(container.querySelector('[data-sort-icon]')).toHaveAttribute('data-sort-icon', 'desc');
+    expect(screen.getByRole('button')).toHaveAttribute('title', 'Sort ascending');
+
+    rerender(<SortableHeading label="Delay" direction="asc" onToggle={() => {}} />);
+    expect(container.querySelector('[data-sort-icon]')).toHaveAttribute('data-sort-icon', 'asc');
     expect(screen.getByRole('button')).toHaveAttribute('title', 'Clear sorting (restore default order)');
   });
 

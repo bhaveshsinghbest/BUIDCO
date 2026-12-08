@@ -5,7 +5,58 @@
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { cr, fmtD, pctOf, summariseUc, UC_OVERDUE_DAYS, UC_STATUS_PALETTE, type FundProject, type FundRow } from '../../lib/fundsUc';
 import { cn } from '../../lib/utils';
-import { activateOnKey, FundCard, FundCardHeader, FundEmptyState, thClass } from './fundsUi';
+import { DataTable, type DataColumn } from '../ui/DataTable';
+import { amountColumn, UC_STATE_OPTIONS, ucDateOf, ucStateOf } from './fundColumns';
+import { FundCard, FundCardHeader, FundEmptyState, thClass } from './fundsUi';
+
+/**
+ * UC watch-list columns: each sorts and filters (bhaveshTask.md §13). Its
+ * default order — most money not covered by a UC first — is summariseUc's.
+ */
+const WATCH_COLUMNS: Array<DataColumn<FundRow>> = [
+  {
+    key: 'project',
+    label: 'Project',
+    render: ({ p }) => p.projectName,
+    cellClassName: 'font-semibold',
+    sortValue: ({ p }) => p.projectName,
+    filter: { kind: 'text', value: ({ p }) => p.projectName },
+  },
+  {
+    key: 'scheme',
+    label: 'Scheme',
+    render: ({ scheme }) => scheme,
+    cellClassName: 'text-[#4B5563]',
+    sortValue: ({ scheme }) => scheme,
+    filter: { kind: 'select', value: ({ scheme }) => scheme },
+  },
+  amountColumn<FundRow>('paid', 'Paid (₹ Cr.)', ({ f }) => f.paid),
+  amountColumn<FundRow>('covered', 'UC covers (₹ Cr.)', ({ f }) => Math.min(f.ucCertified, f.paid)),
+  amountColumn<FundRow>('uncovered', 'Not covered (₹ Cr.)', ({ f }) => f.ucUncovered, {
+    cellClassName: 'font-bold',
+    cellStyle: ({ f }) => ({ color: f.ucUncovered > 0.005 ? '#B91C1C' : '#15803D' }),
+  }),
+  {
+    key: 'sent',
+    label: 'UC sent?',
+    render: ({ p, f }) => {
+      const pal = UC_STATUS_PALETTE[f.ucStatus] ?? UC_STATUS_PALETTE.Pending;
+      const sentTo = p.ucSentTo ? String(p.ucSentTo).split(',')[0] : '';
+      return f.ucSent ? (
+        <span className="inline-block whitespace-nowrap rounded-full px-[9px] py-[3px] text-[11px] font-semibold" style={{ background: pal.bg, color: pal.text }}>
+          ✅ {fmtD(p.ucSubmissionDate)}
+          {sentTo ? ` → ${sentTo}` : ''}
+          {f.ucStatus === 'Overdue' ? ' · overdue' : ''}
+        </span>
+      ) : (
+        <span className="inline-block whitespace-nowrap rounded-full bg-[#FEF2F2] px-[9px] py-[3px] text-[11px] font-bold text-[#B91C1C]">❌ Not sent</span>
+      );
+    },
+    // By UC date, latest first on the first click; not sent → last.
+    sortValue: ({ p }) => ucDateOf(p),
+    filter: { kind: 'select', value: ({ f }) => ucStateOf(f), options: UC_STATE_OPTIONS, blankLabel: '—' },
+  },
+];
 
 function Tile({ label, value, color, sub }: { label: string; value: string | number; color: string; sub: string }): JSX.Element {
   return (
@@ -112,55 +163,20 @@ export function UcPanel({ rows, onPick }: { rows: readonly FundRow[]; onPick?: (
             {uc.watch.length > 0 ? (
               <div>
                 <div className="mb-1.5 text-[12.5px] font-bold text-[#111827]">UC watch-list — action needed ({uc.watch.length})</div>
-                <div className="max-h-[340px] overflow-auto rounded-lg border border-[#E5E7EB]" data-testid="uc-watch-list">
-                  <table className="w-full border-collapse text-[12px]">
-                    <thead>
-                      <tr>
-                        {['Project', 'Scheme', 'Paid (₹ Cr.)', 'UC covers (₹ Cr.)', 'Not covered (₹ Cr.)', 'UC sent?'].map((h, i) => (
-                          <th key={h} className={cn(thClass, 'sticky top-0 z-[1] px-[11px] py-2', i >= 2 && i <= 4 ? 'text-right' : 'text-left')}>
-                            {h}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {uc.watch.map(({ p, f, scheme }, i) => {
-                        const pal = UC_STATUS_PALETTE[f.ucStatus] ?? UC_STATUS_PALETTE.Pending;
-                        const sentTo = p.ucSentTo ? String(p.ucSentTo).split(',')[0] : '';
-                        return (
-                          <tr
-                            key={p.id}
-                            {...(onPick
-                              ? { onClick: () => onPick(p), onKeyDown: activateOnKey(() => onPick(p)), tabIndex: 0, title: 'Open this project in Project-wise' }
-                              : {})}
-                            className={cn('border-b border-[#F3F4F6]', onPick && 'cursor-pointer hover:bg-[#EFF6FF] focus-visible:bg-[#EFF6FF] focus-visible:outline-none')}
-                            style={{ background: i % 2 ? '#FAFAFA' : 'white' }}
-                          >
-                            <td className="px-[11px] py-2 font-semibold text-[#111827]">{p.projectName}</td>
-                            <td className="px-[11px] py-2 text-[#4B5563]">{scheme}</td>
-                            <td className="px-[11px] py-2 text-right tabular-nums text-[#111827]">{cr(f.paid)}</td>
-                            <td className="px-[11px] py-2 text-right tabular-nums text-[#111827]">{cr(Math.min(f.ucCertified, f.paid))}</td>
-                            <td className="px-[11px] py-2 text-right font-bold tabular-nums" style={{ color: f.ucUncovered > 0.005 ? '#B91C1C' : '#15803D' }}>
-                              {cr(f.ucUncovered)}
-                            </td>
-                            <td className="px-[11px] py-2">
-                              {f.ucSent ? (
-                                <span className="inline-block whitespace-nowrap rounded-full px-[9px] py-[3px] text-[11px] font-semibold" style={{ background: pal.bg, color: pal.text }}>
-                                  ✅ {fmtD(p.ucSubmissionDate)}
-                                  {sentTo ? ` → ${sentTo}` : ''}
-                                  {f.ucStatus === 'Overdue' ? ' · overdue' : ''}
-                                </span>
-                              ) : (
-                                <span className="inline-block whitespace-nowrap rounded-full bg-[#FEF2F2] px-[9px] py-[3px] text-[11px] font-bold text-[#B91C1C]">
-                                  ❌ Not sent
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                <div className="overflow-hidden rounded-lg border border-[#E5E7EB]">
+                  <DataTable<FundRow>
+                    scrollTestId="uc-watch-list"
+                    columns={WATCH_COLUMNS}
+                    rows={uc.watch}
+                    rowKey={({ p }) => p.id}
+                    {...(onPick ? { onRowClick: ({ p }: FundRow) => onPick(p), rowTitle: "Show this project's fund position" } : {})}
+                    thClassName={cn(thClass, 'px-[11px] py-2')}
+                    tdClassName="px-[11px] py-2 text-[#111827]"
+                    tableClassName="w-full border-collapse text-[12px]"
+                    stickyHeader
+                    scrollClassName="max-h-[340px] overflow-auto"
+                    noMatchMessage="No projects match the current column filters."
+                  />
                 </div>
               </div>
             ) : null}

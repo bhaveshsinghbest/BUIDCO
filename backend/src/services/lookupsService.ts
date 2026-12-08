@@ -1,6 +1,6 @@
 import { eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { district, division, project, projectScheme, region, scheme, sector } from '../db/schema.js';
+import { division, project, projectScheme, region, scheme, sector } from '../db/schema.js';
 import type { Project } from '../db/schema.js';
 import { recordAudit, type AuditActor, type DbExecutor } from '../lib/audit.js';
 import { diffProject } from '../lib/auditLabels.js';
@@ -8,7 +8,6 @@ import { HttpError } from '../middleware/errorHandler.js';
 import { assertNoRetainedArchives } from './projectsService.js';
 
 export interface LookupsResponse {
-  districts: Array<{ districtId: number; districtName: string }>;
   sectors: Array<{ sectorId: number; sectorName: string }>;
   /** tenderDashboardOnly — MMSVY-style scheme whose projects appear only in the Tender Dashboard (drizzle/0022). */
   schemes: Array<{ schemeId: number; schemeName: string; tenderDashboardOnly: boolean }>;
@@ -17,14 +16,13 @@ export interface LookupsResponse {
 }
 
 export async function getLookups(): Promise<LookupsResponse> {
-  const [districts, sectors, schemes, regions, divisions] = await Promise.all([
-    db.select().from(district).orderBy(district.districtName),
+  const [sectors, schemes, regions, divisions] = await Promise.all([
     db.select().from(sector).orderBy(sector.sectorName),
     db.select().from(scheme).orderBy(scheme.schemeName),
     db.select().from(region).orderBy(region.regionName),
     db.select().from(division).orderBy(division.divisionName),
   ]);
-  return { districts, sectors, schemes, regions, divisions };
+  return { sectors, schemes, regions, divisions };
 }
 
 /**

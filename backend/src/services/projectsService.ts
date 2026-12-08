@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import {
   auditLog,
-  district,
   division,
   geoPhoto,
   minutesOfMeeting,
@@ -62,7 +61,7 @@ import { deleteDocumentFile } from '../lib/documentStorage.js';
  */
 const FIXED_INPUT_KEYS = new Set<string>([
   // Basic Info
-  'projectName', 'sectorId', 'city', 'districtId', 'divisionId',
+  'projectName', 'sectorId', 'city', 'divisionId',
   'contractor', 'pd', 'mainWork', 'physicalWorkProgressNote',
   'contractType', 'sponsoringDept', 'implementingAgency', 'sanctionDate',
   'projectBrief',
@@ -121,7 +120,7 @@ function numify<T extends Project>(row: T): Numified<T> {
  * SEARCH MATCHING (bhaveshTask.md Tasks 4-9)
  *
  * One expanded term is matched against the project's STRUCTURED fields
- * plus the NAMES behind its district, division and scheme foreign keys.
+ * plus the NAMES behind its division and scheme foreign keys.
  * The long free-text columns (project_brief, remark, main_work) are
  * deliberately excluded: including them makes a common word match almost
  * every project, which is worse than missing a few.
@@ -147,11 +146,8 @@ function likeTargets(term: string) {
     // A project ID is an opaque identifier, so only an exact hit is useful;
     // a substring match on it would be noise.
     sql`${project.projectId} = ${term}`,
-    // District / division / scheme are foreign keys — the searchable text
-    // lives in the lookup tables, so each needs its own EXISTS.
-    sql`EXISTS (SELECT 1 FROM ${district} d
-                WHERE d.district_id = ${project.districtId}
-                  AND d.district_name ILIKE ${pattern})`,
+    // Division / scheme are foreign keys — the searchable text lives in the
+    // lookup tables, so each needs its own EXISTS.
     sql`EXISTS (SELECT 1 FROM ${division} dv
                 WHERE dv.division_id = ${project.divisionId}
                   AND dv.division_name ILIKE ${pattern})`,
@@ -229,7 +225,6 @@ export const listProjectsQuery = z.object({
   /** Filters on the new project_stage_v2 column (Phase A §3.2). */
   projectStage: z.string().min(1).optional(),
   contractType: z.string().min(1).optional(),
-  districtId: optionalDbId,
   divisionId: optionalDbId,
   regionId: optionalDbId,
   sectorId: optionalDbId,
@@ -278,7 +273,6 @@ export async function listProjects(
   // Phase A §3.2 — the UI's "Project Stage" filter targets the new column.
   if (q.projectStage) filters.push(eq(project.projectStageV2, q.projectStage));
   if (q.contractType) filters.push(eq(project.contractType, q.contractType));
-  if (q.districtId) filters.push(eq(project.districtId, q.districtId));
   // Phase C2 — PDs are locked to their session's division; the JWT claim
   // supersedes any divisionId in the query string.
   if (pdDivisionId !== null) {

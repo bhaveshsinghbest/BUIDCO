@@ -60,7 +60,6 @@ export const createProjectSchema = z.object({
 
   sectorId: z.number().int().positive().nullable().optional(),
   city: stringField(100),
-  districtId: z.number().int().positive().nullable().optional(),
   divisionId: z.number().int().positive().nullable().optional(),
   contractor: stringField(200),
   pd: stringField(120),

@@ -22,7 +22,6 @@ export interface ProjectDraft {
   projectName: string;
   sectorId: number | null;
   city: string | null;
-  districtId: number | null;
   divisionId: number | null;
   contractor: string | null;
   pd: string | null;
@@ -125,7 +124,6 @@ export const EMPTY_DRAFT: ProjectDraft = {
   projectName: '',
   sectorId: null,
   city: null,
-  districtId: null,
   divisionId: null,
   contractor: null,
   pd: null,

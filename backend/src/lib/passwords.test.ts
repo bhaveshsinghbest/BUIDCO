@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hashPassword, verifyPassword } from './passwords.js';
+import { hashPassword, verifyPassword, verifyPasswordForUnknownUser } from './passwords.js';
 
 describe('passwords', () => {
   it('hashes a password to a bcrypt string', async () => {
@@ -16,6 +16,20 @@ describe('passwords', () => {
   it('rejects an incorrect password', async () => {
     const hash = await hashPassword('correct horse battery staple');
     await expect(verifyPassword('wrong password', hash)).resolves.toBe(false);
+  });
+
+  it('check for an unknown user answers false and takes as long as a real check', async () => {
+    const hash = await hashPassword('correct horse battery staple');
+    const time = async (f: () => Promise<boolean>): Promise<number> => {
+      const t0 = performance.now();
+      await expect(f()).resolves.toBe(false);
+      return performance.now() - t0;
+    };
+    const real = await time(() => verifyPassword('wrong password', hash));
+    const unknown = await time(() => verifyPasswordForUnknownUser('wrong password'));
+    // Same bcrypt cost, so the same order of magnitude; an early return
+    // would be well under a tenth of the real check.
+    expect(unknown).toBeGreaterThan(real / 4);
   });
 
   it('rejects short passwords', async () => {

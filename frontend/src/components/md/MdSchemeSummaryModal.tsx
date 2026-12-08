@@ -19,7 +19,28 @@ import { cn } from '../../lib/utils';
 import { formatCurrencyCr, formatDate, formatPercent } from '../../lib/formatters';
 import { downloadProjectPdf, downloadProjectPptx } from '../../lib/mdProjectExport';
 import { RemarksButton, RemarksDialog } from '../projects/RemarksDialog';
-import { ColumnFilterText, ColumnFilterSelect, textMatches, selectMatches } from '../ui/ColumnFilter';
+import { ColumnFilterControl } from '../ui/ColumnFilter';
+import { SortableHeading } from '../ui/SortableHeading';
+import { useColumnFilters } from '../../hooks/useColumnFilters';
+import { useTableSort } from '../../hooks/useTableSort';
+import { applyColumnFilters, type ColumnFilterSpec } from '../../lib/columnFilters';
+import {
+  INSURANCE_ALERT_OPTIONS,
+  insuranceAlertCategory,
+  OM_STATUS_OPTIONS,
+  OM_STATUS_SORT_ORDER,
+  omStatusCategory,
+  PBG_ALERT_OPTIONS,
+  pbgAlertCategory,
+} from '../../lib/projectAlerts';
+import {
+  ariaSortOf,
+  PRIORITY_SORT_ORDER,
+  rankIn,
+  sortRows,
+  STATUS_SORT_ORDER,
+  type SortValue,
+} from '../../lib/tableSort';
 import {
   ALL_PROJECT_KEYS,
   PROJECT_FIELD_GROUPS,
@@ -105,7 +126,7 @@ const DEFAULT_KPI_VIS = Object.fromEntries(
 
 // ── Right-side project-list column catalog ───────────────────────────────────
 type ColKey =
-  | 'projectName' | 'city' | 'district' | 'division' | 'region' | 'contractor' | 'pd' | 'sector' | 'schemes'
+  | 'projectName' | 'city' | 'division' | 'region' | 'contractor' | 'pd' | 'sector' | 'schemes'
   | 'aaAmount' | 'agreementAmount' | 'physicalProgress'
   | 'financialProgressCr' | 'financialProgressPct'
   | 'expectedCompletion' | 'status' | 'contractType' | 'outstandingGap' | 'priority'
@@ -116,7 +137,6 @@ interface ColDef { key: ColKey; label: string; defaultOn: boolean; locked?: bool
 const COLUMN_DEFS: ColDef[] = [
   { key: 'projectName',         label: 'Project Name',         defaultOn: true, locked: true },
   { key: 'city',                label: 'City',                 defaultOn: false },
-  { key: 'district',            label: 'District',             defaultOn: true  },
   { key: 'division',            label: 'Division',             defaultOn: true  },
   { key: 'region',              label: 'Region',               defaultOn: false },
   { key: 'contractor',          label: 'Contractor',           defaultOn: false },
@@ -333,11 +353,6 @@ export function MdSchemeSummaryModal({ open, onClose }: Props): JSX.Element | nu
     filterDivisionId !== null || filterStatus !== null;
   const hitCap = projects.length >= 100;
 
-  const districtsById = useMemo(() => {
-    const m = new Map<number, string>();
-    for (const d of lookupsQuery.data?.districts ?? []) m.set(d.districtId, d.districtName);
-    return m;
-  }, [lookupsQuery.data]);
   const sectorsById = useMemo(() => {
     const m = new Map<number, string>();
     for (const s of lookupsQuery.data?.sectors ?? []) m.set(s.sectorId, s.sectorName);
@@ -370,7 +385,6 @@ export function MdSchemeSummaryModal({ open, onClose }: Props): JSX.Element | nu
     try {
       const visibleKeys = PROJECT_FIELD_ORDER.filter((k) => projVis[k]);
       const ctx: LookupCtx = {
-        districtById: districtsById,
         divisionById: divisionsById,
         sectorById: sectorsById,
         schemeById: schemesById,
@@ -748,7 +762,6 @@ export function MdSchemeSummaryModal({ open, onClose }: Props): JSX.Element | nu
                   fundsUc={fundsUcQuery.data ?? null}
                   fundsUcLoading={fundsUcQuery.isLoading}
                   vis={projVis}
-                  districtsById={districtsById}
                   divisionsById={divisionsById}
                   sectorsById={sectorsById}
                   schemesById={schemesById}
@@ -891,7 +904,6 @@ export function MdSchemeSummaryModal({ open, onClose }: Props): JSX.Element | nu
                   activeProjectId={activeProjectId}
                   onSelect={setActiveProjectId}
                   onOpenRemarks={setRemarksProject}
-                  districtsById={districtsById}
                   divisionsById={divisionsById}
                   sectorsById={sectorsById}
                   schemesById={schemesById}
@@ -1049,95 +1061,106 @@ function PortfolioKpiBody({
 }
 
 // ── RIGHT panel: project table ───────────────────────────────────────────────
-/** Which columns get a Table Column Filter, and what kind. Computed/currency/
- *  progress/date/action columns are deliberately left unfiltered, matching
- *  the precedent set by every other table's column-filter treatment. */
-const FILTERABLE_COLS: Partial<Record<ColKey, 'text' | 'select'>> = {
-  projectName: 'text',
-  city: 'text',
-  district: 'select',
-  division: 'select',
-  region: 'select',
-  contractor: 'text',
-  pd: 'text',
-  sector: 'select',
-  schemes: 'text',
-  status: 'select',
-  contractType: 'select',
-  priority: 'select',
-};
+/**
+ * Column-wise filter + sort behaviour for the Projects table (bhaveshTask.md
+ * §2). Every column gets a filter suited to its data — text search for names
+ * and identifiers, a min–max range for amounts and percentages, a from–to
+ * date range for Expected Completion and dropdowns for the categorical
+ * columns. The eleven columns the task lists also get the three-state sort
+ * icon. Filters combine with AND; sorting runs on what they let through.
+ */
+interface ColBehaviour {
+  filter?: ColumnFilterSpec<ProjectListItem>;
+  sortValue?: (p: ProjectListItem) => SortValue;
+}
 
-function colFilterValue(
-  key: ColKey,
-  p: ProjectListItem,
-  districtsById: Map<number, string>,
+const PRIORITY_FILTER_OPTIONS = ['High', 'Medium', 'Low', 'N/A'] as const;
+
+function buildColBehaviour(
   divisionsById: Map<number, { name: string; regionName: string }>,
   sectorsById: Map<number, string>,
   schemesById: Map<number, string>,
-): string {
-  switch (key) {
-    case 'projectName': return p.projectName;
-    case 'city': return p.city ?? '';
-    case 'district': return (p.districtId && districtsById.get(p.districtId)) || '';
-    case 'division': return (p.divisionId && divisionsById.get(p.divisionId)?.name) || '';
-    case 'region': return (p.divisionId && divisionsById.get(p.divisionId)?.regionName) || '';
-    case 'contractor': return p.contractor ?? '';
-    case 'pd': return p.pd ?? '';
-    case 'sector': return (p.sectorId && sectorsById.get(p.sectorId)) || '';
-    case 'schemes': return p.schemes.map((id) => schemesById.get(id) ?? '').join(', ');
-    case 'status': return p.status;
-    case 'contractType': return p.contractType ?? '';
-    case 'priority': return p.priority ?? '';
-    default: return '';
-  }
+): Record<ColKey, ColBehaviour> {
+  const divisionOf = (p: ProjectListItem): string | null =>
+    (p.divisionId && divisionsById.get(p.divisionId)?.name) || null;
+  const regionOf = (p: ProjectListItem): string | null =>
+    (p.divisionId && divisionsById.get(p.divisionId)?.regionName) || null;
+  return {
+    projectName:          { filter: { kind: 'text', value: (p) => p.projectName } },
+    city:                 { filter: { kind: 'text', value: (p) => p.city } },
+    division:             { filter: { kind: 'select', value: divisionOf } },
+    region:               { filter: { kind: 'select', value: regionOf } },
+    contractor:           { filter: { kind: 'text', value: (p) => p.contractor } },
+    pd:                   { filter: { kind: 'text', value: (p) => p.pd } },
+    sector:               { filter: { kind: 'select', value: (p) => (p.sectorId && sectorsById.get(p.sectorId)) || null } },
+    schemes:              { filter: { kind: 'text', value: (p) => p.schemes.map((id) => schemesById.get(id) ?? '').join(', ') } },
+    aaAmount:             { filter: { kind: 'range', value: (p) => p.aaAmountCr, unit: 'Cr' }, sortValue: (p) => p.aaAmountCr },
+    agreementAmount:      { filter: { kind: 'range', value: (p) => p.agreementAmountCr, unit: 'Cr' }, sortValue: (p) => p.agreementAmountCr },
+    physicalProgress:     { filter: { kind: 'range', value: (p) => p.effectivePhysicalPct, unit: '%' }, sortValue: (p) => p.effectivePhysicalPct },
+    financialProgressCr:  { filter: { kind: 'range', value: (p) => p.financialProgressCr, unit: 'Cr' }, sortValue: (p) => p.financialProgressCr },
+    financialProgressPct: { filter: { kind: 'range', value: (p) => p.financialProgressPct, unit: '%' }, sortValue: (p) => p.financialProgressPct },
+    // ISO dates (YYYY-MM-DD) compare chronologically as text.
+    expectedCompletion:   { filter: { kind: 'dateRange', value: (p) => p.expectedCompletionDate }, sortValue: (p) => p.expectedCompletionDate },
+    status:               { filter: { kind: 'select', value: (p) => p.status, options: STATUS_OPTIONS }, sortValue: (p) => rankIn(STATUS_SORT_ORDER, p.status) },
+    contractType:         { filter: { kind: 'select', value: (p) => p.contractType } },
+    outstandingGap:       { filter: { kind: 'text', value: (p) => p.remark } },
+    priority:             {
+      filter: { kind: 'select', value: (p) => p.priority, options: PRIORITY_FILTER_OPTIONS, blankLabel: 'N/A' },
+      sortValue: (p) => rankIn(PRIORITY_SORT_ORDER, p.priority),
+    },
+    // The alert columns filter on the same buckets their badges show and
+    // sort on the expiry date behind them (O&M: by urgency).
+    pbgAlert:             { filter: { kind: 'select', value: pbgAlertCategory, options: PBG_ALERT_OPTIONS }, sortValue: (p) => p.pbgExpiryDate },
+    insuranceAlert:       { filter: { kind: 'select', value: insuranceAlertCategory, options: INSURANCE_ALERT_OPTIONS }, sortValue: (p) => p.insuranceExpiryDate },
+    omStatus:             {
+      filter: { kind: 'select', value: omStatusCategory, options: OM_STATUS_OPTIONS },
+      sortValue: (p) => rankIn(OM_STATUS_SORT_ORDER, omStatusCategory(p)),
+    },
+    remarks:              { filter: { kind: 'text', value: (p) => p.remark } },
+  };
 }
 
 function ProjectList({
   projects, columns, activeProjectId, onSelect, onOpenRemarks,
-  districtsById, divisionsById, sectorsById, schemesById,
+  divisionsById, sectorsById, schemesById,
 }: {
   projects: ProjectListItem[];
   columns: ColDef[];
   activeProjectId: string | null;
   onSelect: (id: string) => void;
   onOpenRemarks: (project: ProjectListItem) => void;
-  districtsById: Map<number, string>;
   divisionsById: Map<number, { name: string; regionName: string }>;
   sectorsById: Map<number, string>;
   schemesById: Map<number, string>;
 }): JSX.Element {
-  const [colFilters, setColFilters] = useState<Record<string, string>>({});
-  const setColFilter = (key: string, value: string): void =>
-    setColFilters((prev) => ({ ...prev, [key]: value }));
-  const activeFilterCount = Object.values(colFilters).filter((v) => v.trim() !== '').length;
+  const { values: colFilters, setFilter: setColFilter, clearFilters, activeCount: activeFilterCount } = useColumnFilters();
+  const { sort, toggleSort, directionOf } = useTableSort<ColKey>();
 
-  const selectOptionsByKey = useMemo(() => {
-    const result: Partial<Record<ColKey, string[]>> = {};
-    for (const c of columns) {
-      if (FILTERABLE_COLS[c.key] !== 'select') continue;
-      const values = new Set<string>();
-      for (const p of projects) {
-        const v = colFilterValue(c.key, p, districtsById, divisionsById, sectorsById, schemesById);
-        if (v) values.add(v);
-      }
-      result[c.key] = Array.from(values).sort();
-    }
-    return result;
-  }, [columns, projects, districtsById, divisionsById, sectorsById, schemesById]);
+  const behaviour = useMemo(
+    () => buildColBehaviour(divisionsById, sectorsById, schemesById),
+    [divisionsById, sectorsById, schemesById],
+  );
 
-  const filteredProjects = useMemo(() => {
-    return projects.filter((p) => {
-      for (const [key, kind] of Object.entries(FILTERABLE_COLS)) {
-        const filterVal = colFilters[key] ?? '';
-        if (!filterVal) continue;
-        const cellVal = colFilterValue(key as ColKey, p, districtsById, divisionsById, sectorsById, schemesById);
-        if (kind === 'select' ? !selectMatches(filterVal, cellVal) : !textMatches(filterVal, cellVal)) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [projects, colFilters, districtsById, divisionsById, sectorsById, schemesById]);
+  // Only VISIBLE columns filter: hiding a column from the picker must not
+  // leave an invisible filter narrowing the table.
+  const filterSpecs = useMemo(() => {
+    const specs: Partial<Record<string, ColumnFilterSpec<ProjectListItem>>> = {};
+    for (const c of columns) specs[c.key] = behaviour[c.key].filter;
+    return specs;
+  }, [columns, behaviour]);
+
+  const filteredProjects = useMemo(
+    () => applyColumnFilters(projects, filterSpecs, colFilters),
+    [projects, filterSpecs, colFilters],
+  );
+
+  // Third click restores `projects` as given — the briefing's own order
+  // (High priority, then Delayed, then nearest expected date).
+  const displayedProjects = useMemo(() => {
+    const valueOf = sort ? behaviour[sort.key].sortValue : undefined;
+    if (!sort || !valueOf || !columns.some((c) => c.key === sort.key)) return filteredProjects;
+    return sortRows(filteredProjects, sort, (p) => valueOf(p));
+  }, [filteredProjects, sort, behaviour, columns]);
 
   return (
     <div className="overflow-x-auto rounded-lg border border-[#E5E7EB] bg-white shadow-sm">
@@ -1146,7 +1169,7 @@ function ProjectList({
           <span>{filteredProjects.length} of {projects.length} projects match {activeFilterCount} column filter{activeFilterCount === 1 ? '' : 's'}</span>
           <button
             type="button"
-            onClick={() => setColFilters({})}
+            onClick={clearFilters}
             className="text-[11px] font-semibold text-[#1D4ED8] hover:underline"
           >
             Clear column filters ({activeFilterCount})
@@ -1157,17 +1180,32 @@ function ProjectList({
         <thead>
           <tr className="bg-[#F9FAFB] text-[10.5px] font-bold uppercase tracking-wider text-[#6B7280]">
             {columns.map((c) => {
-              const kind = FILTERABLE_COLS[c.key];
+              const { filter, sortValue } = behaviour[c.key];
+              const dir = sortValue ? directionOf(c.key) : null;
               return (
-                <th key={c.key} className="whitespace-nowrap px-3 py-2 text-left align-top">
-                  <div>{c.label}</div>
-                  {kind === 'text' ? (
-                    <ColumnFilterText value={colFilters[c.key] ?? ''} onChange={(v) => setColFilter(c.key, v)} />
-                  ) : kind === 'select' ? (
-                    <ColumnFilterSelect
+                <th
+                  key={c.key}
+                  className="whitespace-nowrap px-3 py-2 text-left align-top"
+                  aria-sort={sortValue ? ariaSortOf(dir) : undefined}
+                >
+                  <div>
+                    {sortValue ? (
+                      <SortableHeading
+                        label={c.label}
+                        direction={dir}
+                        onToggle={() => toggleSort(c.key)}
+                        className="uppercase"
+                      />
+                    ) : (
+                      c.label
+                    )}
+                  </div>
+                  {filter ? (
+                    <ColumnFilterControl
+                      spec={filter}
                       value={colFilters[c.key] ?? ''}
                       onChange={(v) => setColFilter(c.key, v)}
-                      options={(selectOptionsByKey[c.key] ?? []).map((v) => ({ value: v, label: v }))}
+                      rows={projects}
                     />
                   ) : null}
                 </th>
@@ -1176,13 +1214,13 @@ function ProjectList({
           </tr>
         </thead>
         <tbody>
-          {filteredProjects.length === 0 ? (
+          {displayedProjects.length === 0 ? (
             <tr>
               <td colSpan={columns.length} className="px-3 py-6 text-center text-[12.5px] text-[#6B7280]">
                 No projects match the current column filters.
               </td>
             </tr>
-          ) : filteredProjects.map((p, idx) => {
+          ) : displayedProjects.map((p, idx) => {
             const isActive = p.projectId === activeProjectId;
             return (
               <tr
@@ -1209,7 +1247,7 @@ function ProjectList({
               >
                 {columns.map((c) => (
                   <td key={c.key} className="px-3 py-2 align-middle">
-                    {renderCell(c.key, p, districtsById, divisionsById, sectorsById, schemesById, onOpenRemarks)}
+                    {renderCell(c.key, p, divisionsById, sectorsById, schemesById, onOpenRemarks)}
                   </td>
                 ))}
               </tr>
@@ -1228,7 +1266,7 @@ function ProjectList({
 // paints instantly on click.
 function ProjectDetailsBody({
   listItem, detail, detailLoading, fundsUc, fundsUcLoading, vis,
-  districtsById, divisionsById, sectorsById, schemesById,
+  divisionsById, sectorsById, schemesById,
 }: {
   listItem: ProjectListItem;
   detail: ProjectDetail | null;
@@ -1236,7 +1274,6 @@ function ProjectDetailsBody({
   fundsUc: FundsUcEntry | null;
   fundsUcLoading: boolean;
   vis: Record<ProjectFieldKey, boolean>;
-  districtsById: Map<number, string>;
   divisionsById: Map<number, { name: string; regionName: string }>;
   sectorsById: Map<number, string>;
   schemesById: Map<number, string>;
@@ -1244,7 +1281,6 @@ function ProjectDetailsBody({
   const p = detail ?? listItem;                            // prefer full detail
   const asDetail = detail as ProjectDetail | null;         // extra fields
 
-  const districtName = p.districtId ? districtsById.get(p.districtId) ?? null : null;
   const divisionRow  = p.divisionId ? divisionsById.get(p.divisionId) ?? null : null;
   const divisionName = divisionRow?.name ?? null;
   const regionName   = divisionRow?.regionName ?? null;
@@ -1295,7 +1331,6 @@ function ProjectDetailsBody({
         return { label: 'Name of PD', value: p.pd ?? '—' };
 
       case 'city':                return { label: 'City',                 value: p.city ?? '—' };
-      case 'district':            return { label: 'District',             value: districtName ?? '—' };
       case 'division':            return { label: 'Division',             value: divisionName ?? '—' };
       case 'region':              return { label: 'Region',               value: regionName ?? '—' };
       case 'sector':              return { label: 'Sector',               value: sectorName ?? '—' };
@@ -1466,7 +1501,6 @@ function ProgressCell({ value, color }: { value: number | null | undefined; colo
 function renderCell(
   key: ColKey,
   p: ProjectListItem,
-  districtsById: Map<number, string>,
   divisionsById: Map<number, { name: string; regionName: string }>,
   sectorsById: Map<number, string>,
   schemesById: Map<number, string>,
@@ -1475,7 +1509,6 @@ function renderCell(
   switch (key) {
     case 'projectName':         return <span className="font-semibold text-[#1D4ED8]">{p.projectName}</span>;
     case 'city':                return <span className="text-[#374151]">{p.city ?? '—'}</span>;
-    case 'district':            return <span className="text-[#374151]">{(p.districtId && districtsById.get(p.districtId)) ?? '—'}</span>;
     case 'division':            return <span className="text-[#374151]">{(p.divisionId && divisionsById.get(p.divisionId)?.name) ?? '—'}</span>;
     case 'region':              return <span className="text-[#374151]">{(p.divisionId && divisionsById.get(p.divisionId)?.regionName) ?? '—'}</span>;
     case 'contractor':          return <span className="text-[#374151]">{p.contractor ?? '—'}</span>;

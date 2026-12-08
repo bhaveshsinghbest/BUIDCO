@@ -9,7 +9,23 @@ import { displayNitDate, displayNitNumber } from '../../features/tender/tenderWo
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { useTableSort } from '../../hooks/useTableSort';
 import { daysBetween, formatCurrencyCr, formatDate, formatPercent } from '../../lib/formatters';
-import { ariaSortOf, sortRows, type SortState } from '../../lib/tableSort';
+import {
+  ariaSortOf,
+  PRIORITY_SORT_ORDER,
+  rankIn,
+  sortRows,
+  STATUS_SORT_ORDER,
+  type SortState,
+} from '../../lib/tableSort';
+import {
+  INSURANCE_ALERT_OPTIONS,
+  insuranceAlertCategory,
+  OM_STATUS_OPTIONS,
+  OM_STATUS_SORT_ORDER,
+  omStatusCategory,
+  PBG_ALERT_OPTIONS,
+  pbgAlertCategory,
+} from '../../lib/projectAlerts';
 import { downloadProjectsExcel, downloadProjectsPdf, downloadProjectsPptx } from '../../lib/projectsExport';
 import { matchesDelayWindow, type DelayWindowKey } from '../../lib/projectDelay';
 import { remarkStyleOf } from '../../lib/remarkTone';
@@ -47,7 +63,7 @@ export interface Column {
   render: (row: ProjectListItem, index: number, ctx: LookupCtx) => React.ReactNode;
   sortValue?: (row: ProjectListItem) => string | number | null;
   /**
-   * Use the three-state sort icon (ascending → descending → default order)
+   * Use the three-state sort icon (descending → ascending → default order)
    * instead of the original two-state click-the-label sort. Both share one
    * sort state, so only one column is ever sorted at a time.
    */
@@ -58,7 +74,6 @@ export interface Column {
 
 export interface LookupCtx {
   sectorById: Map<number, string>;
-  districtById: Map<number, string>;
   schemeById: Map<number, string>;
   divisionById: Map<number, { name: string; regionName: string }>;
 }
@@ -276,6 +291,7 @@ const COLUMNS: Column[] = [
     // Sort by the amount, not the Yes/No label — "how far over" is the
     // useful ordering, and it keeps N/A rows together at the bottom.
     sortValue: (r) => costOverrunAmountCr(r),
+    sortCycle: true,
     exportValue: (r) => costOverrunStatus(r),
   },
   {
@@ -318,7 +334,9 @@ const COLUMNS: Column[] = [
     defaultVisible: true,
     render: (r) =>
       r.expectedCompletionDate ? formatDate(r.expectedCompletionDate) : (r.expectedCompletionRaw ?? '—'),
+    // ISO dates (YYYY-MM-DD) sort chronologically as text.
     sortValue: (r) => r.expectedCompletionDate,
+    sortCycle: true,
     exportValue: (r) =>
       r.expectedCompletionDate ? formatDate(r.expectedCompletionDate) : (r.expectedCompletionRaw ?? '—'),
   },
@@ -328,7 +346,9 @@ const COLUMNS: Column[] = [
     minWidth: 140,
     defaultVisible: true,
     render: (r) => <StatusBadge status={r.status} />,
-    sortValue: (r) => r.status,
+    // The app's Status order (Not Started … Delayed), not alphabetical.
+    sortValue: (r) => rankIn(STATUS_SORT_ORDER, r.status),
+    sortCycle: true,
     exportValue: (r) => r.status ?? '—',
   },
   {
@@ -376,7 +396,9 @@ const COLUMNS: Column[] = [
     align: 'center',
     defaultVisible: true,
     render: (r) => <PriorityBadge priority={r.priority} />,
-    sortValue: (r) => r.priority,
+    // High first on the first (descending) click; N/A sorts with blanks.
+    sortValue: (r) => rankIn(PRIORITY_SORT_ORDER, r.priority),
+    sortCycle: true,
     exportValue: (r) => r.priority ?? '—',
   },
   {
@@ -386,7 +408,10 @@ const COLUMNS: Column[] = [
     align: 'center',
     defaultVisible: true,
     render: (r) => <PbgAlertCell pbgExpiryDate={r.pbgExpiryDate} />,
+    // By the expiry date the alert is computed from: ascending = soonest /
+    // already expired first, descending = furthest away first.
     sortValue: (r) => r.pbgExpiryDate,
+    sortCycle: true,
     exportValue: (r) => pbgAlertExportLabel(r),
   },
   {
@@ -397,6 +422,7 @@ const COLUMNS: Column[] = [
     defaultVisible: true,
     render: (r) => <InsuranceAlertCell insuranceExpiryDate={r.insuranceExpiryDate} />,
     sortValue: (r) => r.insuranceExpiryDate,
+    sortCycle: true,
     exportValue: (r) => insuranceAlertExportLabel(r),
   },
   {
@@ -415,6 +441,9 @@ const COLUMNS: Column[] = [
         omStatusOverride={r.omStatusOverride}
       />
     ),
+    // Urgency order: descending puts Expired, then Expiring Soon, first.
+    sortValue: (r) => rankIn(OM_STATUS_SORT_ORDER, omStatusCategory(r)),
+    sortCycle: true,
     exportValue: (r) => omAlertExportLabel(r),
   },
   {
@@ -470,6 +499,7 @@ const COLUMNS: Column[] = [
         <span className="italic text-[#B45309]">{displayNitDate(null)}</span>
       ),
     sortValue: (r) => r.nitDate,
+    sortCycle: true,
   },
 ];
 
@@ -498,55 +528,9 @@ type FilterConfig =
       getOptions: (ctx: LookupCtx, lookups: Lookups | undefined, rows: ProjectListItem[]) => string[];
     };
 
-/* ── Task 6 — categorisers for the four alert/date columns ───────────────
- * Each turns a cell into a small, stable set of choices. The alert columns
- * reuse the very logic their cells render with, so a filter option always
- * means the same thing the badge does. */
-
-/** PBG Alert bucket — mirrors PbgAlertCell's thresholds. */
-function pbgAlertCategory(row: ProjectListItem): string {
-  if (!row.pbgExpiryDate) return 'No PBG date';
-  const days = daysBetween(new Date(), row.pbgExpiryDate);
-  if (days < 0) return 'Expired';
-  if (days === 0) return 'Expires today';
-  if (days <= 30) return 'Expiring in 30 days';
-  return 'No alert';
-}
-const PBG_ALERT_OPTIONS = ['Expired', 'Expires today', 'Expiring in 30 days', 'No alert', 'No PBG date'];
-
-/** Insurance Alert bucket — same thresholds as pbgAlertCategory. */
-function insuranceAlertCategory(row: ProjectListItem): string {
-  if (!row.insuranceExpiryDate) return 'No insurance date';
-  const days = daysBetween(new Date(), row.insuranceExpiryDate);
-  if (days < 0) return 'Expired';
-  if (days === 0) return 'Expires today';
-  if (days <= 30) return 'Expiring in 30 days';
-  return 'No alert';
-}
-const INSURANCE_ALERT_OPTIONS = ['Expired', 'Expires today', 'Expiring in 30 days', 'No alert', 'No insurance date'];
-
-/** O&M status bucket — same derivation omAlertExportLabel uses. */
-function omStatusCategory(row: ProjectListItem): string {
-  if (row.status !== 'Completed' || !row.omApplicable || !row.omStartDate) return 'Not applicable';
-  const endDate = row.omEndDate
-    ? new Date(row.omEndDate)
-    : row.omPeriodMonths !== null && row.omPeriodMonths !== undefined
-      ? (() => {
-          const d = new Date(row.omStartDate as string);
-          d.setMonth(d.getMonth() + Math.round(row.omPeriodMonths as number));
-          return d;
-        })()
-      : null;
-  const daysLeft = endDate ? daysBetween(new Date(), endDate) : null;
-  if (row.omStatusOverride) return row.omStatusOverride;
-  if (daysLeft === null) return 'Not applicable';
-  const startDate = row.omStartDate ? new Date(row.omStartDate) : null;
-  if (startDate && new Date() < startDate) return 'Not Started';
-  if (daysLeft < 0) return 'Expired';
-  if (daysLeft <= 30) return 'Expiring Soon';
-  return 'Ongoing';
-}
-const OM_STATUS_OPTIONS = ['Ongoing', 'Expiring Soon', 'Expired', 'Not Started', 'Not applicable'];
+/* Task 6 — the alert columns' filter buckets live in lib/projectAlerts.ts
+ * (shared with the MD Portfolio Briefing), so a filter option always means
+ * the same thing the badge does. */
 
 /** Year of a date-ish cell, or null. Used to build the date dropdowns. */
 function yearOf(value: string | null | undefined): string | null {
@@ -571,7 +555,7 @@ function yearOptions(rows: ProjectListItem[], pick: (r: ProjectListItem) => stri
 /**
  * Task: Table Column Filter for Projects — matches the same per-column
  * filter behavior already on the Sectors/Schemes/Divisions/CoS-EoT/
- * Management Action/O&M tables. Lookup-backed selects (District/Division/
+ * Management Action/O&M tables. Lookup-backed selects (Division/
  * Region/Sector) filter by the resolved NAME (what the cell actually
  * displays), not the raw id. Columns not listed here (S.No., PBG/O&M alert
  * cells, GeoTag link, dates) are computed/visual/date fields, left
@@ -740,7 +724,6 @@ export function ProjectsTable({ rows, lookups, isFetching, fetchAllRows }: Proje
     );
     return {
       sectorById: new Map((lookups?.sectors ?? []).map((s) => [s.sectorId, s.sectorName])),
-      districtById: new Map((lookups?.districts ?? []).map((d) => [d.districtId, d.districtName])),
       schemeById: new Map((lookups?.schemes ?? []).map((s) => [s.schemeId, s.schemeName])),
       divisionById: new Map(
         (lookups?.divisions ?? []).map((d) => [

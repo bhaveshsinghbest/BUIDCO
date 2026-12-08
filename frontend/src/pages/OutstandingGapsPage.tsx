@@ -7,8 +7,19 @@ import { StatusBadge } from '../components/projects/StatusBadge';
 import { Card, CardContent } from '../components/ui/card';
 import { Skeleton } from '../components/ui/skeleton';
 import { ColumnFilterText, ColumnFilterSelect, textMatches, selectMatches } from '../components/ui/ColumnFilter';
+import { SortableHeading } from '../components/ui/SortableHeading';
+import { useTableSort } from '../hooks/useTableSort';
+import { ariaSortOf, PRIORITY_SORT_ORDER, rankIn, sortRows, STATUS_SORT_ORDER, type SortValue } from '../lib/tableSort';
 import { cn } from '../lib/utils';
-import type { Priority, ProjectStatus } from '../types/api';
+import type { OutstandingGapRow, Priority, ProjectStatus } from '../types/api';
+
+type GapSortKey = 'priority' | 'status';
+
+/** Priority / Status sort in their logical order (High first on the first,
+ *  descending click), not alphabetically. N/A sorts with the blanks. */
+function gapSortValue(r: OutstandingGapRow, key: GapSortKey): SortValue {
+  return key === 'priority' ? rankIn(PRIORITY_SORT_ORDER, r.priority) : rankIn(STATUS_SORT_ORDER, r.status);
+}
 
 const PRIORITY_FILTERS: Array<Priority | 'All'> = ['All', 'High', 'Medium', 'Low', 'N/A'];
 const STATUS_OPTIONS: ProjectStatus[] = ['Not Started', 'In Progress', 'Completed', 'On Hold', 'Delayed'];
@@ -19,11 +30,6 @@ export function OutstandingGapsPage(): JSX.Element {
   const [priority, setPriority] = useState<Priority | 'All'>('All');
   const [search, setSearch] = useState('');
 
-  const districtsById = useMemo(() => {
-    const map = new Map<number, string>();
-    for (const d of lookups.data?.districts ?? []) map.set(d.districtId, d.districtName);
-    return map;
-  }, [lookups.data]);
   const sectorsById = useMemo(() => {
     const map = new Map<number, string>();
     for (const s of lookups.data?.sectors ?? []) map.set(s.sectorId, s.sectorName);
@@ -37,10 +43,6 @@ export function OutstandingGapsPage(): JSX.Element {
 
   const sectorFilterOptions = useMemo(() => {
     const names = new Set((lookups.data?.sectors ?? []).map((s) => s.sectorName));
-    return Array.from(names).sort().map((n) => ({ value: n, label: n }));
-  }, [lookups.data]);
-  const districtFilterOptions = useMemo(() => {
-    const names = new Set((lookups.data?.districts ?? []).map((d) => d.districtName));
     return Array.from(names).sort().map((n) => ({ value: n, label: n }));
   }, [lookups.data]);
   const priorityFilterOptions = (['High', 'Medium', 'Low', 'N/A'] as Priority[]).map((p) => ({ value: p, label: p }));
@@ -60,17 +62,20 @@ export function OutstandingGapsPage(): JSX.Element {
     }
     subset = subset.filter((r) => {
       const sectorName = r.sectorId ? sectorsById.get(r.sectorId) ?? '' : '';
-      const districtName = r.districtId ? districtsById.get(r.districtId) ?? '' : '';
       if (!textMatches(colFilters.project ?? '', r.projectName)) return false;
       if (!selectMatches(colFilters.sector ?? '', sectorName)) return false;
-      if (!selectMatches(colFilters.district ?? '', districtName)) return false;
       if (!selectMatches(colFilters.priority ?? '', r.priority ?? 'N/A')) return false;
       if (!selectMatches(colFilters.status ?? '', r.status)) return false;
       if (!textMatches(colFilters.remark ?? '', r.remark)) return false;
       return true;
     });
     return subset;
-  }, [data, priority, search, colFilters, sectorsById, districtsById]);
+  }, [data, priority, search, colFilters, sectorsById]);
+
+  // Sorting re-orders what the filters let through; the third click returns
+  // to the register's own order.
+  const { sort, toggleSort, directionOf } = useTableSort<GapSortKey>();
+  const sortedRows = useMemo(() => sortRows(rows, sort, gapSortValue), [rows, sort]);
 
   const counts = useMemo(() => {
     const all = data?.items ?? [];
@@ -157,16 +162,16 @@ export function OutstandingGapsPage(): JSX.Element {
                         <div>Sector</div>
                         <ColumnFilterSelect value={colFilters.sector ?? ''} onChange={(v) => setColFilter('sector', v)} options={sectorFilterOptions} />
                       </th>
-                      <th className="px-4 py-2 text-left align-top">
-                        <div>District</div>
-                        <ColumnFilterSelect value={colFilters.district ?? ''} onChange={(v) => setColFilter('district', v)} options={districtFilterOptions} />
-                      </th>
-                      <th className="px-4 py-2 text-left align-top">
-                        <div>Priority</div>
+                      <th className="px-4 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('priority'))}>
+                        <div>
+                          <SortableHeading label="Priority" direction={directionOf('priority')} onToggle={() => toggleSort('priority')} className="uppercase" />
+                        </div>
                         <ColumnFilterSelect value={colFilters.priority ?? ''} onChange={(v) => setColFilter('priority', v)} options={priorityFilterOptions} />
                       </th>
-                      <th className="px-4 py-2 text-left align-top">
-                        <div>Status</div>
+                      <th className="px-4 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('status'))}>
+                        <div>
+                          <SortableHeading label="Status" direction={directionOf('status')} onToggle={() => toggleSort('status')} className="uppercase" />
+                        </div>
                         <ColumnFilterSelect value={colFilters.status ?? ''} onChange={(v) => setColFilter('status', v)} options={statusFilterOptions} />
                       </th>
                       <th className="px-4 py-2 text-left align-top">
@@ -176,7 +181,7 @@ export function OutstandingGapsPage(): JSX.Element {
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((r, idx) => (
+                    {sortedRows.map((r, idx) => (
                       <tr
                         key={r.projectId}
                         className={cn(
@@ -195,9 +200,6 @@ export function OutstandingGapsPage(): JSX.Element {
                         </td>
                         <td className="px-4 py-2 text-[#374151]">
                           {r.sectorId ? sectorsById.get(r.sectorId) ?? `#${r.sectorId}` : '—'}
-                        </td>
-                        <td className="px-4 py-2 text-[#374151]">
-                          {r.districtId ? districtsById.get(r.districtId) ?? `#${r.districtId}` : '—'}
                         </td>
                         <td className="px-4 py-2">
                           <PriorityBadge priority={r.priority} />

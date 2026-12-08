@@ -231,7 +231,9 @@ test.describe('Task 2 — Milestones removed from project details', () => {
     for (let i = 0; i < count; i++) {
       await buckets.nth(i).click();
       const projectLink = dash.locator('button[title="Open project details"]').first();
-      if (await projectLink.isVisible().catch(() => false)) {
+      // isVisible() does not wait; the bucket's list renders a moment after the click.
+      const shown = await projectLink.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false);
+      if (shown) {
         await projectLink.click();
         opened = true;
         break;
@@ -406,14 +408,28 @@ test.describe('Task 4 — remark colour coding', () => {
     await page.goto('/projects');
     await page.waitForLoadState('networkidle').catch(() => undefined);
 
+    // The register is paged (50 rows a page, newest first), so the two remark
+    // kinds need not share a page: step through pages until each has been
+    // seen, and record its colour where it was found.
+    const colourOf = (el: Element): string => getComputedStyle(el).color;
     const clear = page.locator('td span').filter({ hasText: /No outstanding issues/ }).first();
     const attention = page.locator('td span').filter({ hasText: /Escalated to/ }).first();
-    await clear.waitFor();
-    await attention.waitFor();
-
-    const colourOf = (el: Element): string => getComputedStyle(el).color;
-    const clearColour = await clear.evaluate(colourOf);
-    const attentionColour = await attention.evaluate(colourOf);
+    await page.locator('tbody tr').first().waitFor();
+    let clearColour: string | null = null;
+    let attentionColour: string | null = null;
+    for (let pageNo = 0; pageNo < 5 && (clearColour === null || attentionColour === null); pageNo++) {
+      if (pageNo > 0) {
+        const next = page.getByRole('button', { name: 'Next page →' });
+        if (await next.isDisabled()) break;
+        await next.click();
+        await page.waitForLoadState('networkidle').catch(() => undefined);
+        await page.locator('tbody tr').first().waitFor();
+      }
+      if (clearColour === null && (await clear.count()) > 0) clearColour = await clear.evaluate(colourOf);
+      if (attentionColour === null && (await attention.count()) > 0) attentionColour = await attention.evaluate(colourOf);
+    }
+    expect(clearColour, 'no "No outstanding issues" remark found in the first 5 pages').not.toBeNull();
+    expect(attentionColour, 'no "Escalated to" remark found in the first 5 pages').not.toBeNull();
 
     expect(clearColour).not.toBe(attentionColour);
   });

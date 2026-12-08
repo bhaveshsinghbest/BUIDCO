@@ -20,8 +20,12 @@ import {
   type StageKey,
 } from '../../lib/fundsUc';
 import { cn } from '../../lib/utils';
+import { DataTable, type DataColumn } from '../ui/DataTable';
+import { amountColumn } from './fundColumns';
 import { DataNotes, FundFlowDiagram } from './FundFlowDiagram';
-import { activateOnKey, FundCard, FundCardHeader, FundEmptyState, thClass } from './fundsUi';
+import { FundCard, FundCardHeader, FundEmptyState, thClass } from './fundsUi';
+
+type BreakupItem = FundRow & { v: number };
 
 /* ───────────────────────── T-19 · WhereCards ───────────────────────── */
 
@@ -48,13 +52,18 @@ function WhereCards({ t, onStage, active }: { t: FundTotals; onStage: (k: StageK
             className="rounded-[10px] px-4 py-3.5 text-left transition-[box-shadow,transform] duration-150 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
             style={{
               background: isActive ? '#F8FAFC' : 'white',
-              // Per-side longhands: mixing `border` with `borderTop` makes React
-              // drop the top colour when the active state toggles.
+              // Per-side longhands only: mixing a shorthand (`border`,
+              // `borderColor`, `borderWidth`) with `borderTop…` makes React
+              // drop the top colour, and warn, when the active state toggles.
               borderStyle: 'solid',
-              borderColor: isActive ? k.c : '#E5E7EB',
               borderTopColor: k.c,
-              borderWidth: isActive ? 2 : 1,
+              borderRightColor: isActive ? k.c : '#E5E7EB',
+              borderBottomColor: isActive ? k.c : '#E5E7EB',
+              borderLeftColor: isActive ? k.c : '#E5E7EB',
               borderTopWidth: 4,
+              borderRightWidth: isActive ? 2 : 1,
+              borderBottomWidth: isActive ? 2 : 1,
+              borderLeftWidth: isActive ? 2 : 1,
               boxShadow: isActive ? '0 6px 18px rgba(30,58,95,0.16)' : '0 1px 3px rgba(0,0,0,0.06)',
             }}
           >
@@ -92,7 +101,48 @@ function BreakupPanel({
   const { items, total } = breakupItems(stage, rows);
   const byScheme = sumBy(items, (r) => r.scheme);
   const byAgency = sumBy(items, (r) => agencyOf(r.p));
-  const right = 'text-right';
+
+  // Every column sorts and filters (bhaveshTask.md §12); amounts numerically.
+  // The default order (largest amount first) is breakupItems' own.
+  const columns: Array<DataColumn<BreakupItem>> = [
+    {
+      key: 'project',
+      label: 'Project',
+      render: ({ p }) => p.projectName,
+      cellClassName: 'font-semibold',
+      sortValue: ({ p }) => p.projectName,
+      filter: { kind: 'text', value: ({ p }) => p.projectName },
+    },
+    {
+      key: 'scheme',
+      label: 'Scheme',
+      render: ({ scheme }) => scheme,
+      cellClassName: 'text-[#4B5563]',
+      sortValue: ({ scheme }) => scheme,
+      filter: { kind: 'select', value: ({ scheme }) => scheme },
+    },
+    {
+      key: 'agency',
+      label: 'Agency',
+      render: ({ p }) => (p.fundSanctionAgency ? String(p.fundSanctionAgency) : '—'),
+      cellClassName: 'text-[11.5px] text-[#4B5563]',
+      sortValue: ({ p }) => (p.fundSanctionAgency ? String(p.fundSanctionAgency) : null),
+      filter: { kind: 'select', value: ({ p }) => (p.fundSanctionAgency ? String(p.fundSanctionAgency) : null), blankLabel: '—' },
+    },
+    ...m.cols.map(([label, fn]) => amountColumn<BreakupItem>(`col:${label}`, label, ({ f }) => fn(f))),
+    amountColumn<BreakupItem>('amount', `${m.label} (₹ Cr.)`, ({ v }) => v, {
+      cellClassName: 'font-extrabold',
+      cellStyle: () => ({ color: m.color }),
+    }),
+    {
+      key: 'share',
+      label: '% of total',
+      align: 'right',
+      render: ({ v }) => `${pctOf(v, total)}%`,
+      sortValue: ({ v }) => v,
+      filter: { kind: 'range', value: ({ v }) => pctOf(v, total), unit: '%' },
+    },
+  ];
 
   const mini = (title: string, list: Array<[string, number]>): JSX.Element => (
     <div className="min-w-[240px] flex-[1_1_260px]">
@@ -141,59 +191,37 @@ function BreakupPanel({
                 {mini('By sanctioning agency', byAgency)}
               </div>
             ) : null}
-            <div className="overflow-x-auto rounded-lg border border-[#E5E7EB]">
-              <table className="w-full border-collapse text-[12.5px]">
-                <thead>
-                  <tr>
-                    <th className={cn(thClass, 'text-left')}>Project</th>
-                    <th className={cn(thClass, 'text-left')}>Scheme</th>
-                    <th className={cn(thClass, 'text-left')}>Agency</th>
-                    {m.cols.map(([label]) => (
-                      <th key={label} className={cn(thClass, right)}>
-                        {label}
-                      </th>
-                    ))}
-                    <th className={cn(thClass, right)}>{m.label} (₹ Cr.)</th>
-                    <th className={cn(thClass, right)}>% of total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map(({ p, f, scheme, v }, i) => (
-                    <tr
-                      key={p.id}
-                      {...(onPick
-                        ? { onClick: () => onPick(p), onKeyDown: activateOnKey(() => onPick(p)), tabIndex: 0, title: 'Open this project in Project-wise' }
-                        : {})}
-                      className={cn('border-b border-[#F3F4F6]', onPick && 'cursor-pointer hover:bg-[#EFF6FF] focus-visible:bg-[#EFF6FF] focus-visible:outline-none')}
-                      style={{ background: i % 2 ? '#FAFAFA' : 'white' }}
-                    >
-                      <td className="px-[11px] py-2 font-semibold text-[#111827]">{p.projectName}</td>
-                      <td className="px-[11px] py-2 text-[#4B5563]">{scheme}</td>
-                      <td className="px-[11px] py-2 text-[11.5px] text-[#4B5563]">{p.fundSanctionAgency || '—'}</td>
-                      {m.cols.map(([label, fn]) => (
-                        <td key={label} className="px-[11px] py-2 text-right tabular-nums text-[#111827]">
-                          {cr(fn(f))}
-                        </td>
-                      ))}
-                      <td className="px-[11px] py-2 text-right font-extrabold tabular-nums" style={{ color: m.color }}>
-                        {cr(v)}
-                      </td>
-                      <td className="px-[11px] py-2 text-right tabular-nums text-[#111827]">{pctOf(v, total)}%</td>
-                    </tr>
-                  ))}
-                  {items.length > 1 ? (
+            <div className="overflow-hidden rounded-lg border border-[#E5E7EB]">
+              <DataTable<BreakupItem>
+                columns={columns}
+                rows={items}
+                rowKey={({ p }) => p.id}
+                {...(onPick ? { onRowClick: ({ p }: BreakupItem) => onPick(p), rowTitle: "Show this project's fund position" } : {})}
+                footer={(visible) =>
+                  visible.length > 1 ? (
                     <tr className="bg-[#F3F4F6] font-extrabold">
                       <td className="px-[11px] py-2 text-[#111827]" colSpan={3 + m.cols.length}>
                         TOTAL
+                        {visible.length < items.length ? (
+                          <span className="ml-1 font-semibold text-[#6B7280]">
+                            ({visible.length} of {items.length} projects)
+                          </span>
+                        ) : null}
                       </td>
                       <td className="px-[11px] py-2 text-right tabular-nums" style={{ color: m.color }}>
-                        {cr(total)}
+                        {cr(visible.reduce((s, r) => s + r.v, 0))}
                       </td>
-                      <td className="px-[11px] py-2 text-right text-[#111827]">100%</td>
+                      <td className="px-[11px] py-2 text-right tabular-nums text-[#111827]">
+                        {pctOf(visible.reduce((s, r) => s + r.v, 0), total)}%
+                      </td>
                     </tr>
-                  ) : null}
-                </tbody>
-              </table>
+                  ) : null
+                }
+                thClassName={cn(thClass, 'px-[11px]')}
+                tdClassName="px-[11px] py-2 text-[#111827]"
+                emptyMessage="Nothing recorded under this head."
+                noMatchMessage="No projects match the current column filters."
+              />
             </div>
           </>
         )}
@@ -213,7 +241,7 @@ export function FundsBlock({
   rows: readonly FundRow[];
   title: string;
   sub: string;
-  /** Breakup row click → open that project (Overall and Scheme views). */
+  /** Breakup row click → that project's fund position card (Overall and Scheme views). */
   onPick?: ((p: FundProject) => void) | undefined;
 }): JSX.Element {
   const [stage, setStage] = useState<StageKey | null>(null);
@@ -238,7 +266,8 @@ export function FundsBlock({
       <WhereCards t={t} onStage={open} active={stage} />
       {/* `hidden` while closed so the empty wrapper adds no gap to the page's column. */}
       <div ref={panelRef} hidden={!stage}>
-        {stage ? <BreakupPanel stage={stage} rows={rows} onClose={() => setStage(null)} onPick={onPick} /> : null}
+        {/* Keyed by stage: another card opens its table with fresh filters and sort. */}
+        {stage ? <BreakupPanel key={stage} stage={stage} rows={rows} onClose={() => setStage(null)} onPick={onPick} /> : null}
       </div>
       <FundCard testId="fund-flow-card">
         <FundCardHeader icon="🔀" title={title} sub={sub} />

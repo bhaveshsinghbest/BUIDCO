@@ -2,12 +2,102 @@
  * Shared tables (T-22): the grouped summary used for Scheme-wise and
  * By Sanctioning Agency, and the project-wise ledger with a "where is the
  * money?" bar on every row.
+ *
+ * Every column sorts (three-state, numeric for amounts) and filters
+ * (bhaveshTask.md §13) through the shared DataTable; the order the caller
+ * passes in is the default a third sort click returns to.
  */
-import { cr, FUND_COLORS, fmtD, isUcRelevant, type FundGroup, type FundProject, type FundRow } from '../../lib/fundsUc';
+import { aggregateFlow, cr, FUND_COLORS, fmtD, isUcRelevant, type FundGroup, type FundProject, type FundRow } from '../../lib/fundsUc';
 import { cn } from '../../lib/utils';
-import { activateOnKey, StageBar, StageLegend, thClass } from './fundsUi';
+import { DataTable, type DataColumn } from '../ui/DataTable';
+import {
+  amountColumn,
+  dominantStageOf,
+  MONEY_STAGE_OPTIONS,
+  paidShareOf,
+  UC_STATE_OPTIONS,
+  ucDateOf,
+  ucStateOf,
+} from './fundColumns';
+import { StageBar, StageLegend, thClass } from './fundsUi';
 
 const td = 'px-3 py-[9px] text-[#111827]';
+
+/** UC progress of a group: how many UC-relevant projects have sent one. */
+function ucCountsOf(g: FundGroup): { sent: number; relevant: number } {
+  const rel = g.rows.filter(isUcRelevant);
+  return { sent: rel.filter(({ f }) => f.ucSent).length, relevant: rel.length };
+}
+
+const GROUP_UC_OPTIONS = ['All sent', 'Some not sent'] as const;
+
+function groupColumns(labelHead: string): Array<DataColumn<FundGroup>> {
+  return [
+    {
+      key: 'name',
+      label: labelHead,
+      render: (g) => g.name,
+      cellClassName: 'whitespace-nowrap font-bold',
+      sortValue: (g) => g.name,
+      filter: { kind: 'text', value: (g) => g.name },
+    },
+    {
+      key: 'n',
+      label: 'Projects',
+      align: 'right',
+      render: (g) => g.agg.n,
+      sortValue: (g) => g.agg.n,
+      filter: { kind: 'range', value: (g) => g.agg.n },
+    },
+    amountColumn<FundGroup>('sanctioned', 'Sanctioned', (g) => g.agg.sanctioned),
+    amountColumn<FundGroup>('relUDHD', 'Released to UDHD', (g) => g.agg.relUDHD),
+    amountColumn<FundGroup>('received', 'Received by BUIDCo', (g) => g.agg.received),
+    amountColumn<FundGroup>('paid', 'Paid by BUIDCo', (g) => g.agg.paid),
+    amountColumn<FundGroup>('balance', 'Balance with BUIDCo', (g) => g.agg.balance, {
+      cellClassName: 'font-bold',
+      cellStyle: () => ({ color: FUND_COLORS.balance }),
+    }),
+    amountColumn<FundGroup>('withUDHD', 'Lying with UDHD', (g) => g.agg.withUDHD, {
+      cellStyle: () => ({ color: FUND_COLORS.lyingUDHD }),
+    }),
+    amountColumn<FundGroup>('yet', 'Yet to release', (g) => g.agg.yetToRelease, { cellClassName: 'text-[#B45309]' }),
+    {
+      key: 'where',
+      label: 'Where is the money?',
+      render: (g) => <StageBar f={g.agg} />,
+      // Sort: share already paid out. Filter: where most of it sits.
+      sortValue: (g) => paidShareOf(g.agg),
+      filter: { kind: 'select', value: (g) => dominantStageOf(g.agg), options: MONEY_STAGE_OPTIONS, blankLabel: '—' },
+    },
+    {
+      key: 'uc',
+      label: 'UC',
+      render: (g) => {
+        const { sent, relevant } = ucCountsOf(g);
+        return relevant > 0 ? `${sent}/${relevant} sent` : '—';
+      },
+      cellClassName: 'whitespace-nowrap font-semibold',
+      cellStyle: (g) => {
+        const { sent, relevant } = ucCountsOf(g);
+        return { color: relevant > 0 && sent < relevant ? '#B91C1C' : '#15803D' };
+      },
+      // Sort: share of UCs sent; groups with no UC due sort last.
+      sortValue: (g) => {
+        const { sent, relevant } = ucCountsOf(g);
+        return relevant > 0 ? sent / relevant : null;
+      },
+      filter: {
+        kind: 'select',
+        value: (g) => {
+          const { sent, relevant } = ucCountsOf(g);
+          return relevant === 0 ? null : sent === relevant ? 'All sent' : 'Some not sent';
+        },
+        options: GROUP_UC_OPTIONS,
+        blankLabel: '—',
+      },
+    },
+  ];
+}
 
 export function GroupTable({
   groups,
@@ -21,73 +111,43 @@ export function GroupTable({
   /** Row click → select that group (Scheme-wise only). */
   onPick?: ((name: string) => void) | undefined;
 }): JSX.Element {
-  const heads = ['Projects', 'Sanctioned', 'Released to UDHD', 'Received by BUIDCo', 'Paid by BUIDCo', 'Balance with BUIDCo', 'Lying with UDHD', 'Yet to release'];
+  const columns = groupColumns(labelHead);
 
-  const line = (g: FundGroup, isTotal: boolean): JSX.Element => {
-    const a = g.agg;
-    const rel = g.rows.filter(isUcRelevant);
-    const sent = rel.filter(({ f }) => f.ucSent).length;
-    const clickable = Boolean(onPick) && !isTotal;
+  /**
+   * The pinned TOTAL line adds up the groups on screen, so it stays true
+   * while a column filter hides some; with none hidden it is the page's
+   * own total.
+   */
+  const totalRow = (visible: FundGroup[]): JSX.Element => {
+    const tot: FundGroup =
+      visible.length === groups.length ? total : { name: 'TOTAL', rows: visible.flatMap((g) => g.rows), agg: aggregateFlow(visible.flatMap((g) => g.rows)) };
     return (
-      <tr
-        key={isTotal ? '__total' : g.name}
-        {...(clickable
-          ? { onClick: () => onPick!(g.name), onKeyDown: activateOnKey(() => onPick!(g.name)), tabIndex: 0, title: `Show ${g.name}` }
-          : {})}
-        className={cn(
-          'border-b border-[#F3F4F6]',
-          isTotal && 'bg-[#F3F4F6] font-extrabold',
-          clickable && 'cursor-pointer hover:bg-[#EFF6FF] focus-visible:bg-[#EFF6FF] focus-visible:outline-none',
-        )}
-      >
-        <td className={cn(td, 'whitespace-nowrap font-bold')}>{g.name}</td>
-        <td className={cn(td, 'text-right tabular-nums')}>{a.n}</td>
-        <td className={cn(td, 'text-right tabular-nums')}>{cr(a.sanctioned)}</td>
-        <td className={cn(td, 'text-right tabular-nums')}>{cr(a.relUDHD)}</td>
-        <td className={cn(td, 'text-right tabular-nums')}>{cr(a.received)}</td>
-        <td className={cn(td, 'text-right tabular-nums')}>{cr(a.paid)}</td>
-        <td className={cn(td, 'text-right font-bold tabular-nums')} style={{ color: FUND_COLORS.balance }}>
-          {cr(a.balance)}
-        </td>
-        <td className={cn(td, 'text-right tabular-nums')} style={{ color: FUND_COLORS.lyingUDHD }}>
-          {cr(a.withUDHD)}
-        </td>
-        <td className={cn(td, 'text-right tabular-nums text-[#B45309]')}>{cr(a.yetToRelease)}</td>
-        <td className={td}>
-          <StageBar f={{ paid: a.paid, balance: a.balance, withUDHD: a.withUDHD, yetToRelease: a.yetToRelease }} />
-        </td>
-        <td
-          className={cn(td, 'whitespace-nowrap font-semibold')}
-          style={{ color: rel.length > 0 && sent < rel.length ? '#B91C1C' : '#15803D' }}
-        >
-          {rel.length > 0 ? `${sent}/${rel.length} sent` : '—'}
-        </td>
+      <tr className="border-b border-[#F3F4F6] bg-[#F3F4F6] font-extrabold" data-testid="group-total">
+        {columns.map((c) => (
+          <td
+            key={c.key}
+            className={cn(td, c.align === 'right' && 'text-right tabular-nums', c.cellClassName)}
+            style={c.cellStyle?.(tot)}
+          >
+            {c.render({ ...tot, name: 'TOTAL' }, -1)}
+          </td>
+        ))}
       </tr>
     );
   };
 
   return (
     <div>
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-[12.5px]">
-          <thead>
-            <tr>
-              <th className={cn(thClass, 'text-left')}>{labelHead}</th>
-              {heads.map((h) => (
-                <th key={h} className={cn(thClass, 'text-right')}>
-                  {h}
-                </th>
-              ))}
-              <th className={cn(thClass, 'text-left')}>Where is the money?</th>
-              <th className={cn(thClass, 'text-left')}>UC</th>
-            </tr>
-          </thead>
-          <tbody>
-            {groups.map((g) => line(g, false))}
-            {line(total, true)}
-          </tbody>
-        </table>
-      </div>
+      <DataTable<FundGroup>
+        columns={columns}
+        rows={groups}
+        rowKey={(g) => g.name}
+        {...(onPick ? { onRowClick: (g: FundGroup) => onPick(g.name), rowTitle: 'Show this scheme' } : {})}
+        footer={totalRow}
+        thClassName={thClass}
+        tdClassName={td}
+        emptyMessage="Nothing to show."
+      />
       <div className="px-3.5 py-2.5">
         <StageLegend />
       </div>
@@ -95,98 +155,103 @@ export function GroupTable({
   );
 }
 
+const PROJECT_COLUMNS: Array<DataColumn<FundRow>> = [
+  { key: 'idx', label: '#', render: (_r, i) => i + 1, cellClassName: 'text-[#9CA3AF]' },
+  {
+    key: 'project',
+    label: 'Project',
+    minWidth: 220,
+    render: ({ p }) => p.projectName,
+    cellClassName: 'min-w-[220px] font-semibold',
+    sortValue: ({ p }) => p.projectName,
+    filter: { kind: 'text', value: ({ p }) => p.projectName },
+  },
+  {
+    key: 'scheme',
+    label: 'Scheme',
+    render: ({ scheme }) => scheme,
+    cellClassName: 'whitespace-nowrap text-[#374151]',
+    sortValue: ({ scheme }) => scheme,
+    filter: { kind: 'select', value: ({ scheme }) => scheme },
+  },
+  {
+    key: 'agency',
+    label: 'Sanctioning Agency',
+    render: ({ p }) => (p.fundSanctionAgency ? String(p.fundSanctionAgency) : '—'),
+    cellClassName: 'min-w-[130px] text-[11.5px] text-[#374151]',
+    sortValue: ({ p }) => (p.fundSanctionAgency ? String(p.fundSanctionAgency) : null),
+    filter: { kind: 'select', value: ({ p }) => (p.fundSanctionAgency ? String(p.fundSanctionAgency) : null), blankLabel: '—' },
+  },
+  amountColumn<FundRow>('sanctioned', 'Sanctioned', ({ f }) => f.sanctioned),
+  amountColumn<FundRow>('relUDHD', 'Released to UDHD', ({ f }) => f.relUDHD, {
+    cellClassName: 'whitespace-nowrap',
+    render: ({ f }) => (
+      <>
+        {cr(f.relUDHD)}
+        {f.relAssumed ? (
+          <span title="Not entered — assumed equal to amount received by BUIDCo" className="text-[#B45309]">
+            *
+          </span>
+        ) : null}
+      </>
+    ),
+  }),
+  amountColumn<FundRow>('received', 'Received by BUIDCo', ({ f }) => f.received),
+  amountColumn<FundRow>('paid', 'Paid by BUIDCo', ({ f }) => f.paid),
+  amountColumn<FundRow>('balance', 'Balance with BUIDCo', ({ f }) => f.balance, {
+    cellClassName: 'font-bold',
+    cellStyle: ({ f }) => ({ color: f.balance < -0.005 ? '#B91C1C' : FUND_COLORS.balance }),
+  }),
+  {
+    key: 'where',
+    label: 'Where is the money?',
+    render: ({ f }) => <StageBar f={f} />,
+    sortValue: ({ f }) => paidShareOf(f),
+    filter: { kind: 'select', value: ({ f }) => dominantStageOf(f), options: MONEY_STAGE_OPTIONS, blankLabel: '—' },
+  },
+  {
+    key: 'uc',
+    label: 'UC to dept.',
+    render: ({ p, f }) =>
+      f.ucSent ? (
+        <span className="text-[11.5px] font-semibold" style={{ color: f.ucStatus === 'Overdue' ? '#B91C1C' : '#15803D' }}>
+          ✅ {fmtD(p.ucSubmissionDate)}
+        </span>
+      ) : f.paid > 0 || f.received > 0 ? (
+        <span className="text-[11.5px] font-bold text-[#B91C1C]">❌ Not sent</span>
+      ) : (
+        <span className="text-[#9CA3AF]">—</span>
+      ),
+    cellClassName: 'whitespace-nowrap',
+    // Sort by the UC date (latest first on the first click); no UC → last.
+    sortValue: ({ p }) => ucDateOf(p),
+    filter: { kind: 'select', value: ({ f }) => ucStateOf(f), options: UC_STATE_OPTIONS, blankLabel: '—' },
+  },
+];
+
 export function ProjectFundTable({
   rows,
   onPick,
   selectedId,
 }: {
   rows: readonly FundRow[];
+  /** Row click → that project's fund position card. */
   onPick: (p: FundProject) => void;
   selectedId?: string | null;
 }): JSX.Element {
-  const heads: Array<[string, boolean]> = [
-    ['#', false],
-    ['Project', false],
-    ['Scheme', false],
-    ['Sanctioning Agency', false],
-    ['Sanctioned', true],
-    ['Released to UDHD', true],
-    ['Received by BUIDCo', true],
-    ['Paid by BUIDCo', true],
-    ['Balance with BUIDCo', true],
-    ['Where is the money?', false],
-    ['UC to dept.', false],
-  ];
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-[12.5px]" data-testid="project-fund-table">
-        <thead>
-          <tr>
-            {heads.map(([h, right]) => (
-              <th key={h} className={cn(thClass, right ? 'text-right' : 'text-left')}>
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
-            <tr>
-              <td colSpan={heads.length} className="p-7 text-center text-[#9CA3AF]">
-                No projects match.
-              </td>
-            </tr>
-          ) : null}
-          {rows.map(({ p, f, scheme }, i) => {
-            const selected = p.id === selectedId;
-            return (
-              <tr
-                key={p.id}
-                onClick={() => onPick(p)}
-                onKeyDown={activateOnKey(() => onPick(p))}
-                tabIndex={0}
-                aria-selected={selected}
-                title="Show this project's flow diagram"
-                className="cursor-pointer border-b border-[#F3F4F6] hover:bg-[#EFF6FF] focus-visible:bg-[#EFF6FF] focus-visible:outline-none"
-                style={{ background: selected ? '#EFF6FF' : i % 2 ? '#FAFAFA' : 'white' }}
-              >
-                <td className={cn(td, 'text-[#9CA3AF]')}>{i + 1}</td>
-                <td className={cn(td, 'min-w-[220px] font-semibold')}>{p.projectName}</td>
-                <td className={cn(td, 'whitespace-nowrap text-[#374151]')}>{scheme}</td>
-                <td className={cn(td, 'min-w-[130px] text-[11.5px] text-[#374151]')}>{p.fundSanctionAgency || '—'}</td>
-                <td className={cn(td, 'text-right tabular-nums')}>{cr(f.sanctioned)}</td>
-                <td className={cn(td, 'whitespace-nowrap text-right tabular-nums')}>
-                  {cr(f.relUDHD)}
-                  {f.relAssumed ? (
-                    <span title="Not entered — assumed equal to amount received by BUIDCo" className="text-[#B45309]">
-                      *
-                    </span>
-                  ) : null}
-                </td>
-                <td className={cn(td, 'text-right tabular-nums')}>{cr(f.received)}</td>
-                <td className={cn(td, 'text-right tabular-nums')}>{cr(f.paid)}</td>
-                <td className={cn(td, 'text-right font-bold tabular-nums')} style={{ color: f.balance < -0.005 ? '#B91C1C' : FUND_COLORS.balance }}>
-                  {cr(f.balance)}
-                </td>
-                <td className={td}>
-                  <StageBar f={f} />
-                </td>
-                <td className={cn(td, 'whitespace-nowrap')}>
-                  {f.ucSent ? (
-                    <span className="text-[11.5px] font-semibold" style={{ color: f.ucStatus === 'Overdue' ? '#B91C1C' : '#15803D' }}>
-                      ✅ {fmtD(p.ucSubmissionDate)}
-                    </span>
-                  ) : f.paid > 0 || f.received > 0 ? (
-                    <span className="text-[11.5px] font-bold text-[#B91C1C]">❌ Not sent</span>
-                  ) : (
-                    <span className="text-[#9CA3AF]">—</span>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <DataTable<FundRow>
+      columns={PROJECT_COLUMNS}
+      rows={rows}
+      rowKey={({ p }) => p.id}
+      onRowClick={({ p }) => onPick(p)}
+      rowTitle="Show this project's fund position"
+      {...(selectedId !== undefined ? { selectedKey: selectedId } : {})}
+      thClassName={thClass}
+      tdClassName={td}
+      emptyMessage="No projects match."
+      noMatchMessage="No projects match the current column filters."
+      testId="project-fund-table"
+    />
   );
 }

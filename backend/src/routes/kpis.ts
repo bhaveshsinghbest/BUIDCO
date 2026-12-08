@@ -128,14 +128,6 @@ kpisRouter.get('/sector-summary', async (req, res, next) => {
   }
 });
 
-kpisRouter.get('/district-summary', async (req, res, next) => {
-  try {
-    res.json({ items: await kpi.getDistrictSummary(sessionDivisionId(req)) });
-  } catch (err) {
-    next(err);
-  }
-});
-
 kpisRouter.get('/division-summary', async (req, res, next) => {
   try {
     res.json({ items: await kpi.getDivisionSummary(sessionDivisionId(req)) });

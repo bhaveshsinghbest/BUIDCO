@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useGetLookupsQuery } from '../app/api/lookupsApi';
 import {
@@ -14,7 +14,17 @@ import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
 import { Skeleton } from '../components/ui/skeleton';
 import { FormField } from '../components/input-sheet/FormField';
-import { ColumnFilterText, ColumnFilterSelect, textMatches, selectMatches } from '../components/ui/ColumnFilter';
+import {
+  ColumnFilterDateRange,
+  ColumnFilterText,
+  ColumnFilterSelect,
+  textMatches,
+  selectMatches,
+} from '../components/ui/ColumnFilter';
+import { SortableHeading } from '../components/ui/SortableHeading';
+import { useTableSort } from '../hooks/useTableSort';
+import { dateRangeMatches } from '../lib/columnFilters';
+import { ariaSortOf, sortRows, type SortValue } from '../lib/tableSort';
 import { cn } from '../lib/utils';
 import { formatDate } from '../lib/formatters';
 import type { CreateUserPayload, UpdateUserPayload, UserRole, UserRow } from '../types/api';
@@ -69,6 +79,13 @@ export function UserManagementPage(): JSX.Element {
     return map;
   }, [rows]);
 
+  /** Username of the account that created `u`; null for seeded / bootstrap accounts. */
+  const createdByOf = useCallback(
+    (u: UserRow): string | null =>
+      u.createdBy ? usersById.get(u.createdBy)?.username ?? '#' + u.createdBy : null,
+    [usersById],
+  );
+
   const [colFilters, setColFilters] = useState<Record<string, string>>({});
   const setColFilter = (key: string, value: string): void =>
     setColFilters((prev) => ({ ...prev, [key]: value }));
@@ -87,10 +104,24 @@ export function UserManagementPage(): JSX.Element {
         if (!textMatches(colFilters.fullName ?? '', u.fullName)) return false;
         if (!selectMatches(colFilters.role ?? '', u.role)) return false;
         if (!selectMatches(colFilters.status ?? '', u.isActive ? 'Active' : 'Inactive')) return false;
+        // Created by: text search on the username shown in the cell.
+        if (!textMatches(colFilters.createdBy ?? '', createdByOf(u))) return false;
+        // Last login: from–to calendar days; never-logged-in users drop out
+        // once either end is set.
+        if (!dateRangeMatches(colFilters.lastLogin ?? '', u.lastLogin)) return false;
         return true;
       }),
-    [rows, colFilters],
+    [rows, colFilters, createdByOf],
   );
+
+  // Created by (A–Z) and Last login (by date) three-state sort; the third
+  // click restores the server's order. Blanks (—) sort last either way.
+  const { sort, toggleSort, directionOf } = useTableSort<'createdBy' | 'lastLogin'>();
+  const sortedRows = useMemo(() => {
+    const valueOf = (u: UserRow, key: 'createdBy' | 'lastLogin'): SortValue =>
+      key === 'createdBy' ? createdByOf(u) : u.lastLogin;
+    return sortRows(filteredRows, sort, valueOf);
+  }, [filteredRows, sort, createdByOf]);
 
   return (
     <RoleGate
@@ -157,11 +188,8 @@ export function UserManagementPage(): JSX.Element {
                   </button>
                 ) : null}
               </div>
-              {filteredRows.length === 0 ? (
-                <div className="p-6 text-center text-[12.5px] text-[#6B7280]">
-                  No users match the current column filters.
-                </div>
-              ) : (
+              {/* The table (and its filter inputs) stays up when nothing
+                  matches, so a too-narrow filter can be loosened in place. */}
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[960px] border-collapse text-[12.5px]">
                   <thead>
@@ -196,13 +224,36 @@ export function UserManagementPage(): JSX.Element {
                           options={statusFilterOptions}
                         />
                       </th>
-                      <th className="px-3 py-2 text-left">Created by</th>
-                      <th className="px-3 py-2 text-left">Last login</th>
+                      <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('createdBy'))}>
+                        <SortableHeading
+                          label="Created by"
+                          direction={directionOf('createdBy')}
+                          onToggle={() => toggleSort('createdBy')}
+                          className="uppercase"
+                        />
+                        <ColumnFilterText value={colFilters.createdBy ?? ''} onChange={(v) => setColFilter('createdBy', v)} />
+                      </th>
+                      <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('lastLogin'))}>
+                        <SortableHeading
+                          label="Last login"
+                          direction={directionOf('lastLogin')}
+                          onToggle={() => toggleSort('lastLogin')}
+                          className="uppercase"
+                        />
+                        <ColumnFilterDateRange value={colFilters.lastLogin ?? ''} onChange={(v) => setColFilter('lastLogin', v)} />
+                      </th>
                       <th className="px-3 py-2 text-left">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredRows.map((u, idx) => {
+                    {sortedRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={13} className="p-6 text-center text-[12.5px] text-[#6B7280]">
+                          No users match the current column filters.
+                        </td>
+                      </tr>
+                    ) : null}
+                    {sortedRows.map((u, idx) => {
                       const canEdit =
                         me?.role === 'MD'
                         || (me?.role === 'Admin' && (u.role === 'Viewer' || u.role === 'PD'));
@@ -210,9 +261,7 @@ export function UserManagementPage(): JSX.Element {
                       // Delete policy mirrors backend's DELETABLE_ROLES hierarchy
                       // (usersService.ts) — MD→Admin/PD/Viewer, Admin→PD/Viewer, PD→Viewer.
                       const canDelete = !isSelf && (me ? DELETABLE_ROLES[me.role].includes(u.role) : false);
-                      const createdByLabel = u.createdBy
-                        ? usersById.get(u.createdBy)?.username ?? `#${u.createdBy}`
-                        : '—';
+                      const createdByLabel = createdByOf(u) ?? '—';
                       const divisionsLabel = u.role === 'PD'
                         ? (u.divisions.length === 0
                             ? '—'
@@ -322,7 +371,6 @@ export function UserManagementPage(): JSX.Element {
                   </tbody>
                 </table>
               </div>
-              )}
             </CardContent>
           </Card>
         )}

@@ -20,7 +20,7 @@ applies migrations by hand.
 
 ## Sequence
 
-`0000_baseline.sql` → `0017_cos_eot_division.sql`, then `0019_funds_flow_uc_fields.sql`, `0020_refresh_token_session.sql`, `0021_rate_limit_counter.sql`, `0022_mmsvy_tender_archive.sql`, `0023_pre_tender_dashboard.sql`.
+`0000_baseline.sql` → `0017_cos_eot_division.sql`, then `0019_funds_flow_uc_fields.sql`, `0020_refresh_token_session.sql`, `0021_rate_limit_counter.sql`, `0022_mmsvy_tender_archive.sql`, `0023_pre_tender_dashboard.sql`, `0024_remove_project_district.sql`.
 
 ## Migration 0018 is intentionally absent
 
@@ -64,6 +64,32 @@ Demo data for MMSVY (development only): `npm run db:seed-mmsvy-tender`.
 - Adds trigger function `protect_pre_tender_record()`: history and documents cannot be edited or deleted (only `is_current` may flip to `FALSE` for a newer version); deleting the project still cascades. Raises SQLSTATE `BUA02` → HTTP 409.
 
 Before deploying: take a `pg_dump`, apply the migration before starting the new API build, and set `DOCUMENT_STORAGE_DIR` to an absolute directory included in server backups (BOQ uploads answer 503 in production until it is set).
+
+## District removed (December 2026)
+
+`0024_remove_project_district.sql` — removes the District field (bhaveshTask.md, 08-Dec). Nothing is lost:
+
+1. Copies the district list into `district_archive` and every project's district (id and name) into
+   `project_district_archive` (keyed by project, no foreign key, so it outlives a deleted project).
+2. Drops `v_district_summary` and rebuilds `v_pbg_expiry_alerts`, `v_insurance_expiry_alerts`, `v_outstanding_gaps`
+   and `v_cos_eot_records` without `district_id` (otherwise unchanged).
+3. Drops `idx_project_district`, `project.district_id` and the `district` table.
+
+It runs in one transaction. Before deploying: take a `pg_dump`, then deploy the API build from the same commit (the
+older build reads `project.district_id` and `district`). To bring a project's district back, read it from
+`project_district_archive`.
+
+## Project list indexes (December 2026)
+
+`0025_project_list_indexes.sql` — adds three indexes and changes nothing else (findings QA-12 and QA-21):
+
+- `idx_project_created_at_id` on `project (created_at DESC, project_id DESC)`, the project list's order and page
+  cursor. Measured on a copy with 5,394 projects: list 133 ms → 16 ms; 50 simultaneous list requests 49 → 186 per
+  second.
+- `idx_project_nit_number` and `idx_project_tender_sub_stage` (partial), which the original development database
+  had but no migration created, so a fresh installation lacked them.
+
+All three use `IF NOT EXISTS`. Building them briefly blocks writes to `project` (milliseconds at this size).
 
 ## Marking the production database
 

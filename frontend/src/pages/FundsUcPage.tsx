@@ -14,6 +14,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { useListFundsUcQuery } from '../app/api/fundsUcApi';
 import { useGetLookupsQuery } from '../app/api/lookupsApi';
 import { useListProjectsQuery } from '../app/api/projectsApi';
+import { FundProjectCard } from '../components/fundsUc/FundProjectCard';
 import { FundsBlock } from '../components/fundsUc/FundsBlock';
 import { GroupTable, ProjectFundTable } from '../components/fundsUc/FundTables';
 import { FundCard, FundCardHeader, FundEmptyState, StageLegend, UcStatusPill } from '../components/fundsUc/fundsUi';
@@ -73,6 +74,8 @@ export function FundsUcPage(): JSX.Element {
   const [ucNotSentOnly, setUcNotSentOnly] = useState(false);
   const [useDemo, setUseDemo] = useState(false);
   const [profileId, setProfileId] = useState<string | null>(null);
+  /** The project whose fund position card is open (bhaveshTask.md §13). */
+  const [detailId, setDetailId] = useState<string | null>(null);
   const topRef = useRef<HTMLElement>(null);
 
   const real = useMemo(() => (listQ.data?.items ?? []).map(entryToFundProject).filter(isFundTracked), [listQ.data]);
@@ -105,6 +108,9 @@ export function FundsUcPage(): JSX.Element {
     setView('project');
     topRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
+  /** A project row click in any table opens its fund position card. */
+  const openDetail = (p: FundProject): void => setDetailId(p.id);
+  const detailRow = rows.find((r) => r.p.id === detailId) ?? null;
   const selProject = rows.find((r) => r.p.id === selProjId) ?? null;
   const selSchemeGroup = schemeGroups.find((g) => g.name === selScheme) ?? null;
 
@@ -223,13 +229,13 @@ export function FundsUcPage(): JSX.Element {
                     rows={rows}
                     title="Flow of Funds — Overall"
                     sub={`${overall.n} project(s) with funds data · all amounts ₹ Cr. · band thickness = amount`}
-                    onPick={pickProject}
+                    onPick={openDetail}
                   />
                   <FundCard testId="by-agency">
                     <FundCardHeader icon="🏛️" title="By Sanctioning Agency" sub="Who sanctioned, how much has been released, and where it now sits" />
                     <GroupTable groups={agencyGroups} labelHead="Sanctioning Agency" total={totalGroup} />
                   </FundCard>
-                  <UcPanel rows={rows} onPick={pickProject} />
+                  <UcPanel rows={rows} onPick={openDetail} />
                 </>
               ) : null}
 
@@ -240,7 +246,7 @@ export function FundsUcPage(): JSX.Element {
                   selGroup={selSchemeGroup}
                   onSelectScheme={setSelScheme}
                   totalGroup={totalGroup}
-                  onPick={pickProject}
+                  onPick={openDetail}
                 />
               ) : null}
 
@@ -257,7 +263,7 @@ export function FundsUcPage(): JSX.Element {
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] px-[18px] py-3.5">
                       <h2 className="text-[13.5px] font-bold">
                         Project-wise Fund Position{' '}
-                        {!selProject ? <span className="text-[12px] font-normal text-[#6B7280]">— click a project for its flow diagram</span> : null}
+                        {!selProject ? <span className="text-[12px] font-normal text-[#6B7280]">— click a project for its fund position</span> : null}
                       </h2>
                       <div className="flex flex-wrap items-center gap-2">
                         <select
@@ -287,7 +293,7 @@ export function FundsUcPage(): JSX.Element {
                         />
                       </div>
                     </div>
-                    <ProjectFundTable rows={projectRows} onPick={pickProject} selectedId={selProjId} />
+                    <ProjectFundTable rows={projectRows} onPick={openDetail} selectedId={selProjId} />
                     <div className="flex flex-wrap justify-between gap-2 px-3.5 py-2.5">
                       <StageLegend />
                       <span className="text-[11px] text-[#B45309]">* Released-to-UDHD not entered; assumed = received by BUIDCo</span>
@@ -300,6 +306,20 @@ export function FundsUcPage(): JSX.Element {
         </>
       )}
 
+      {detailRow ? (
+        <FundProjectCard
+          row={detailRow}
+          onClose={() => setDetailId(null)}
+          onShowFlow={() => {
+            setDetailId(null);
+            pickProject(detailRow.p);
+          }}
+          onOpenProfile={() => {
+            setDetailId(null);
+            setProfileId(detailRow.p.id);
+          }}
+        />
+      ) : null}
       <ProjectProfileModal projectId={profileId} onClose={() => setProfileId(null)} />
     </article>
   );
@@ -383,7 +403,7 @@ function SchemeView({
           <FundsBlock key={selGroup.name} rows={selGroup.rows} title={`Flow of Funds — ${selGroup.name}`} sub={`${selGroup.agg.n} project(s) · ₹ Cr.`} onPick={onPick} />
           <UcPanel rows={selGroup.rows} onPick={onPick} />
           <FundCard testId="scheme-projects">
-            <FundCardHeader icon="🏗️" title={`Projects under ${selGroup.name}`} sub="Click a project for its own flow diagram" />
+            <FundCardHeader icon="🏗️" title={`Projects under ${selGroup.name}`} sub="Click a project for its fund position" />
             <ProjectFundTable rows={[...selGroup.rows].sort((a, b) => b.f.sanctioned - a.f.sanctioned)} onPick={onPick} />
           </FundCard>
         </>

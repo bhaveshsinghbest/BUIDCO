@@ -13,7 +13,7 @@ export type ProjectFieldKey =
   | 'expectedCompletion' | 'physicalProgress' | 'financialProgress' | 'expenditureTillDate'
   | 'geotagPhotographs' | 'issuesRemarks' | 'agencyContractor' | 'pdName'
   // Extras (default OFF)
-  | 'city' | 'district' | 'division' | 'region' | 'sector' | 'schemes' | 'projectStageV2' | 'contractType'
+  | 'city' | 'division' | 'region' | 'sector' | 'schemes' | 'projectStageV2' | 'contractType'
   | 'status' | 'priority'
   | 'sponsoringDept' | 'implementingAgency' | 'sanctionDate'
   | 'plannedEndDate' | 'revisedEndDate' | 'scheduledProgressPct'
@@ -56,7 +56,6 @@ export const PROJECT_FIELD_GROUPS: ProjectFieldGroup[] = [
     group: 'Classification',
     fields: [
       { key: 'city',           label: 'City',           defaultOn: false },
-      { key: 'district',       label: 'District',       defaultOn: false },
       { key: 'division',       label: 'Division',       defaultOn: false },
       { key: 'region',         label: 'Region',         defaultOn: false },
       { key: 'sector',         label: 'Sector',         defaultOn: false },

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   geoPhotosApi,
   useCreateGeoPhotoUrlMutation,
@@ -52,10 +52,13 @@ export function GeoTaggingSection({
   const maxMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
   const [uploadFile, uploadFileState] = useUploadGeoPhotoFileMutation();
 
-  const { startUpload, isUploading } = useUploadThing('geoPhoto', {
-    headers: () => (accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-    onUploadError: (e) => setError(e.message || 'Upload failed. Please try again.'),
-  });
+  // The UploadThing client fetches its route list as soon as it is created,
+  // so it is only created when the server actually uses UploadThing; with
+  // local or no photo storage that request could only fail (QA-18).
+  const [uploadThing, setUploadThing] = useState<UploadThingHandle | null>(null);
+  const bindUploadThing = useCallback((h: UploadThingHandle | null) => setUploadThing(h), []);
+  const onUploadThingError = useCallback((message: string) => setError(message), []);
+  const isUploading = uploadThing?.isUploading ?? false;
 
   const busy =
     createState.isLoading || deleteState.isLoading || isUploading || uploadFileState.isLoading;
@@ -79,7 +82,8 @@ export function GeoTaggingSection({
           await uploadFile({ projectId: savedProjectId, file, photoDate }).unwrap();
         }
       } else {
-        await startUpload(files, { projectId: savedProjectId });
+        if (!uploadThing) throw new Error('Photo upload is not available right now. Please try again in a moment.');
+        await uploadThing.startUpload(files, { projectId: savedProjectId });
         dispatch(geoPhotosApi.util.invalidateTags([{ type: 'GeoPhoto', id: savedProjectId }]));
       }
     } catch (err) {
@@ -123,6 +127,9 @@ export function GeoTaggingSection({
   return (
     <Card>
       <CardContent className="pt-4">
+        {storage === 'uploadthing' ? (
+          <UploadThingBinding accessToken={accessToken} onError={onUploadThingError} bind={bindUploadThing} />
+        ) : null}
         <FormSectionHeader
           num={num}
           title="Geo-Tagging"
@@ -249,6 +256,35 @@ export function GeoTaggingSection({
       </CardContent>
     </Card>
   );
+}
+
+interface UploadThingHandle {
+  startUpload: (files: File[], input: { projectId: string }) => Promise<unknown>;
+  isUploading: boolean;
+}
+
+/**
+ * Creates the UploadThing client and hands its upload function to the
+ * section. Rendered only when the server stores photos with UploadThing.
+ */
+function UploadThingBinding({
+  accessToken,
+  onError,
+  bind,
+}: {
+  accessToken: string | null;
+  onError: (message: string) => void;
+  bind: (h: UploadThingHandle | null) => void;
+}): null {
+  const { startUpload, isUploading } = useUploadThing('geoPhoto', {
+    headers: () => (accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    onUploadError: (e) => onError(e.message || 'Upload failed. Please try again.'),
+  });
+  useEffect(() => {
+    bind({ startUpload: (files, input) => startUpload(files, input), isUploading });
+  }, [bind, startUpload, isUploading]);
+  useEffect(() => () => bind(null), [bind]);
+  return null;
 }
 
 function readError(err: unknown): string {

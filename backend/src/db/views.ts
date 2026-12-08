@@ -97,7 +97,6 @@ export const vFinancialSecurities = pgView('v_financial_securities', {
 export const vPbgExpiryAlerts = pgView('v_pbg_expiry_alerts', {
   projectId: text('project_id').notNull(),
   projectName: varchar('project_name', { length: 300 }),
-  districtId: integer('district_id'),
   city: varchar('city', { length: 100 }),
   pbgExpiryDate: date('pbg_expiry_date'),
   daysLeft: integer('days_left'),
@@ -107,7 +106,6 @@ export const vPbgExpiryAlerts = pgView('v_pbg_expiry_alerts', {
 export const vInsuranceExpiryAlerts = pgView('v_insurance_expiry_alerts', {
   projectId: text('project_id').notNull(),
   projectName: varchar('project_name', { length: 300 }),
-  districtId: integer('district_id'),
   city: varchar('city', { length: 100 }),
   insuranceExpiryDate: date('insurance_expiry_date'),
   daysLeft: integer('days_left'),
@@ -139,7 +137,7 @@ export const vOmExpiryAlerts = pgView('v_om_expiry_alerts', {
   status: varchar('status', { length: 20 }),
 }).existing();
 
-/* Scheme / sector / district charts */
+/* Scheme / sector charts */
 
 export const vSchemeChart = pgView('v_scheme_chart', {
   schemeId: integer('scheme_id').notNull(),
@@ -190,15 +188,6 @@ export const vSectorSummary = pgView('v_sector_summary', {
   delayed: integer('delayed'),
 }).existing();
 
-export const vDistrictSummary = pgView('v_district_summary', {
-  districtId: integer('district_id').notNull(),
-  districtName: varchar('district_name', { length: 60 }).notNull(),
-  total: integer('total'),
-  completed: integer('completed'),
-  delayed: integer('delayed'),
-  completionRatePct: numeric('completion_rate_pct', { precision: 5, scale: 0 }),
-}).existing();
-
 export const vDivisionSummary = pgView('v_division_summary', {
   divisionId: integer('division_id').notNull(),
   divisionName: varchar('division_name', { length: 80 }).notNull(),
@@ -235,7 +224,6 @@ export const vCosEotRecords = pgView('v_cos_eot_records', {
   projectId: text('project_id').notNull(),
   projectName: varchar('project_name', { length: 300 }),
   sectorId: integer('sector_id'),
-  districtId: integer('district_id'),
   cosNumber: varchar('cos_number', { length: 20 }),
   cosDate: date('cos_date'),
   category: varchar('category', { length: 30 }),
@@ -274,7 +262,6 @@ export const vOutstandingGaps = pgView('v_outstanding_gaps', {
   projectId: text('project_id').notNull(),
   projectName: varchar('project_name', { length: 300 }),
   sectorId: integer('sector_id'),
-  districtId: integer('district_id'),
   priority: varchar('priority', { length: 6 }),
   remark: text('remark'),
   status: varchar('status', { length: 20 }),

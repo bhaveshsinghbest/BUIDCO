@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useListProjectsQuery } from '../../app/api/projectsApi';
-import { ColumnFilterText, ColumnFilterSelect, textMatches, selectMatches, minMatches } from '../ui/ColumnFilter';
+import { ColumnFilterControl } from '../ui/ColumnFilter';
 import { ColumnsButton, ExportButton, useColumnVisibility, type ToolbarColumn } from '../ui/TableToolbar';
 import { useTableExport, type ExportColumn, type ExportFormat } from '../../lib/tableExport';
 import { PriorityBadge } from '../projects/PriorityBadge';
@@ -11,7 +11,9 @@ import { Skeleton } from '../ui/skeleton';
 import { SortableHeading } from '../ui/SortableHeading';
 import { cn } from '../../lib/utils';
 import { formatPercent } from '../../lib/formatters';
+import { useColumnFilters } from '../../hooks/useColumnFilters';
 import { useTableSort } from '../../hooks/useTableSort';
+import { applyColumnFilters, type ColumnFilterSpec } from '../../lib/columnFilters';
 import {
   ariaSortOf,
   PRIORITY_SORT_ORDER,
@@ -26,7 +28,6 @@ interface Props {
   /** Scoping filters — any combination may be set; all combine with AND. */
   schemeId?: number;
   sectorId?: number;
-  districtId?: number;
   divisionId?: number;
   /** Region roll-up (North/South Bihar) — the backend expands it to the
    *  region's divisions, so it combines with the other filters. */
@@ -40,19 +41,6 @@ interface Props {
 
 const STATUS_OPTIONS = ['Not Started', 'In Progress', 'Completed', 'On Hold', 'Delayed'] as const;
 const PRIORITY_OPTIONS = ['High', 'Medium', 'Low', 'N/A'] as const;
-
-interface ColFilters {
-  project: string;
-  city: string;
-  contractor: string;
-  status: string;
-  priority: string;
-  minPhysical: string;
-  minFinancial: string;
-}
-const EMPTY_FILTERS: ColFilters = {
-  project: '', city: '', contractor: '', status: '', priority: '', minPhysical: '', minFinancial: '',
-};
 
 // Task 8 — Customizable Fields / Download. One shared column-visibility
 // preference across every drill-in (Sectors/Schemes/Divisions all show the
@@ -70,23 +58,81 @@ const DRILL_COLUMNS: ToolbarColumn[] = [
 ];
 const DRILL_STORAGE_KEY = 'buidco.drillTable.columns.v1';
 
-/** Three-state sortable columns (bhaveshTask.md — Sector / Schemes drill-ins). */
-type DrillSortKey = 'status' | 'priority' | 'physicalPct' | 'financialPct';
-
-/** Status and Priority sort in their logical order, not alphabetically. The
- *  percentages sort on the same values their progress bars draw. */
-function drillSortValue(p: ProjectListItem, key: DrillSortKey): SortValue {
-  switch (key) {
-    case 'status':
-      return rankIn(STATUS_SORT_ORDER, p.status);
-    case 'priority':
-      return rankIn(PRIORITY_SORT_ORDER, p.priority);
-    case 'physicalPct':
-      return p.effectivePhysicalPct;
-    case 'financialPct':
-      return p.financialProgressPct;
-  }
+/**
+ * Every data column filters and sorts (bhaveshTask.md §5, 08-Dec): text
+ * search on the names, dropdowns on Status / Priority, a min–max range on the
+ * two percentages. Status and Priority sort in their logical order, not
+ * alphabetically; the percentages sort on the values their bars draw. The
+ * `#` column is a row counter, so it has neither.
+ */
+interface DrillColumn {
+  key: string;
+  label: string;
+  filter?: ColumnFilterSpec<ProjectListItem>;
+  sortValue?: (p: ProjectListItem) => SortValue;
+  cellClassName: string;
+  render: (p: ProjectListItem, index: number) => React.ReactNode;
 }
+
+const DRILL_COLUMN_DEFS: DrillColumn[] = [
+  { key: 'sno', label: '#', cellClassName: 'text-[#9CA3AF]', render: (_p, i) => i + 1 },
+  {
+    key: 'project',
+    label: 'Project',
+    filter: { kind: 'text', value: (p) => p.projectName },
+    sortValue: (p) => p.projectName,
+    cellClassName: 'font-semibold text-[#1D4ED8]',
+    render: (p) => p.projectName,
+  },
+  {
+    key: 'city',
+    label: 'City',
+    filter: { kind: 'text', value: (p) => p.city },
+    sortValue: (p) => p.city,
+    cellClassName: 'text-[#374151]',
+    render: (p) => p.city ?? '—',
+  },
+  {
+    key: 'contractor',
+    label: 'Contractor',
+    filter: { kind: 'text', value: (p) => p.contractor },
+    sortValue: (p) => p.contractor,
+    cellClassName: 'text-[#374151]',
+    render: (p) => p.contractor ?? '—',
+  },
+  {
+    key: 'status',
+    label: 'Status',
+    filter: { kind: 'select', value: (p) => p.status, options: STATUS_OPTIONS },
+    sortValue: (p) => rankIn(STATUS_SORT_ORDER, p.status),
+    cellClassName: '',
+    render: (p) => <StatusBadge status={p.status} />,
+  },
+  {
+    key: 'priority',
+    label: 'Priority',
+    filter: { kind: 'select', value: (p) => p.priority, options: PRIORITY_OPTIONS, blankLabel: 'N/A' },
+    sortValue: (p) => rankIn(PRIORITY_SORT_ORDER, p.priority),
+    cellClassName: '',
+    render: (p) => <PriorityBadge priority={p.priority} />,
+  },
+  {
+    key: 'physicalPct',
+    label: 'Physical %',
+    filter: { kind: 'range', value: (p) => p.effectivePhysicalPct, unit: '%' },
+    sortValue: (p) => p.effectivePhysicalPct,
+    cellClassName: '',
+    render: (p) => <ProgressBar value={p.effectivePhysicalPct} color="#3B82F6" />,
+  },
+  {
+    key: 'financialPct',
+    label: 'Financial %',
+    filter: { kind: 'range', value: (p) => p.financialProgressPct, unit: '%' },
+    sortValue: (p) => p.financialProgressPct,
+    cellClassName: '',
+    render: (p) => <ProgressBar value={p.financialProgressPct} color="#22C55E" />,
+  },
+];
 
 const EXPORT_COLUMNS: ExportColumn<ProjectListItem>[] = [
   { key: 'sno', label: '#', align: 'right', exportValue: (_r, i) => i + 1 },
@@ -102,7 +148,6 @@ const EXPORT_COLUMNS: ExportColumn<ProjectListItem>[] = [
 export function DrillTable({
   schemeId,
   sectorId,
-  districtId,
   divisionId,
   regionId,
   status,
@@ -113,7 +158,6 @@ export function DrillTable({
     limit: 100,
     ...(schemeId ? { schemeId } : {}),
     ...(sectorId ? { sectorId } : {}),
-    ...(districtId ? { districtId } : {}),
     ...(divisionId ? { divisionId } : {}),
     ...(regionId ? { regionId } : {}),
     ...(status ? { status } : {}),
@@ -122,34 +166,31 @@ export function DrillTable({
   const items = useMemo(() => data?.items ?? [], [data?.items]);
   const [modalProjectId, setModalProjectId] = useState<string | null>(null);
 
-  // Task 2/3/4 — Table Column Filter: each column narrows independently,
-  // combined with AND, applied client-side on top of the server-scoped set.
-  const [colFilters, setColFilters] = useState<ColFilters>(EMPTY_FILTERS);
-  const setCol = <K extends keyof ColFilters>(key: K, value: string): void =>
-    setColFilters((prev) => ({ ...prev, [key]: value }));
-  const anyColFilterActive = Object.values(colFilters).some((v) => v.trim() !== '');
-
   const { visibility, isVisible, toggle, showAll, hideAll } = useColumnVisibility(DRILL_STORAGE_KEY, DRILL_COLUMNS);
   const { exporting, error: exportError, run } = useTableExport<ProjectListItem>();
+  const visibleColumns = DRILL_COLUMN_DEFS.filter((c) => isVisible(c.key));
 
-  const filteredItems = useMemo(() => {
-    return items.filter((p) =>
-      textMatches(colFilters.project, p.projectName) &&
-      textMatches(colFilters.city, p.city) &&
-      textMatches(colFilters.contractor, p.contractor) &&
-      selectMatches(colFilters.status, p.status) &&
-      selectMatches(colFilters.priority, p.priority) &&
-      minMatches(colFilters.minPhysical, p.effectivePhysicalPct) &&
-      minMatches(colFilters.minFinancial, p.financialProgressPct),
-    );
-  }, [items, colFilters]);
+  // Table Column Filter: each column narrows independently, combined with
+  // AND, applied client-side on top of the server-scoped set. A hidden
+  // column's filter is ignored, so it can't hide rows invisibly.
+  const { values: colFilters, setFilter, clearFilters, activeCount } = useColumnFilters();
+  const filterSpecs = useMemo(
+    () => Object.fromEntries(visibleColumns.map((c) => [c.key, c.filter])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- visibleColumns derives from `visibility`
+    [visibility],
+  );
+  const filteredItems = useMemo(
+    () => applyColumnFilters(items, filterSpecs, colFilters),
+    [items, filterSpecs, colFilters],
+  );
 
   // Sorting is layered on top of the column filters: it re-orders whatever
   // they let through and never touches the fetched data itself.
-  const { sort, toggleSort, directionOf } = useTableSort<DrillSortKey>();
-  const sortedItems = useMemo(() => sortRows(filteredItems, sort, drillSortValue), [filteredItems, sort]);
-
-  const visibleColumnCount = DRILL_COLUMNS.filter((c) => isVisible(c.key)).length;
+  const { sort, toggleSort, directionOf } = useTableSort<string>();
+  const sortedItems = useMemo(() => {
+    const valueOf = sort ? DRILL_COLUMN_DEFS.find((c) => c.key === sort.key)?.sortValue : undefined;
+    return valueOf ? sortRows(filteredItems, sort, (p) => valueOf(p)) : filteredItems;
+  }, [filteredItems, sort]);
 
   const runExport = (format: ExportFormat): void => {
     void run(
@@ -173,10 +214,10 @@ export function DrillTable({
             {exportError ? <span className="ml-2 text-[12px] font-normal text-[#B91C1C]">{exportError}</span> : null}
           </div>
           <div className="flex items-center gap-2">
-            {anyColFilterActive ? (
+            {activeCount > 0 ? (
               <button
                 type="button"
-                onClick={() => setColFilters(EMPTY_FILTERS)}
+                onClick={clearFilters}
                 className="text-[11px] font-semibold text-[#B91C1C] hover:underline"
               >
                 Clear column filters
@@ -213,91 +254,43 @@ export function DrillTable({
             <table className="w-full min-w-[840px] border-collapse text-[12.5px]">
               <thead>
                 <tr className="bg-[#F9FAFB] text-[10.5px] font-bold uppercase tracking-wider text-[#6B7280]">
-                  {isVisible('sno') ? <th className="px-3 py-2 text-left align-top">#</th> : null}
-                  {isVisible('project') ? (
-                    <th className="px-3 py-2 text-left align-top">
-                      <div>Project</div>
-                      <ColumnFilterText value={colFilters.project} onChange={(v) => setCol('project', v)} />
-                    </th>
-                  ) : null}
-                  {isVisible('city') ? (
-                    <th className="px-3 py-2 text-left align-top">
-                      <div>City</div>
-                      <ColumnFilterText value={colFilters.city} onChange={(v) => setCol('city', v)} />
-                    </th>
-                  ) : null}
-                  {isVisible('contractor') ? (
-                    <th className="px-3 py-2 text-left align-top">
-                      <div>Contractor</div>
-                      <ColumnFilterText value={colFilters.contractor} onChange={(v) => setCol('contractor', v)} />
-                    </th>
-                  ) : null}
-                  {isVisible('status') ? (
-                    <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('status'))}>
-                      <div>
-                        <SortableHeading
-                          label="Status"
-                          direction={directionOf('status')}
-                          onToggle={() => toggleSort('status')}
-                          className="uppercase"
-                        />
-                      </div>
-                      <ColumnFilterSelect
-                        value={colFilters.status}
-                        onChange={(v) => setCol('status', v)}
-                        options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))}
-                      />
-                    </th>
-                  ) : null}
-                  {isVisible('priority') ? (
-                    <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('priority'))}>
-                      <div>
-                        <SortableHeading
-                          label="Priority"
-                          direction={directionOf('priority')}
-                          onToggle={() => toggleSort('priority')}
-                          className="uppercase"
-                        />
-                      </div>
-                      <ColumnFilterSelect
-                        value={colFilters.priority}
-                        onChange={(v) => setCol('priority', v)}
-                        options={PRIORITY_OPTIONS.map((p) => ({ value: p, label: p }))}
-                      />
-                    </th>
-                  ) : null}
-                  {isVisible('physicalPct') ? (
-                    <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('physicalPct'))}>
-                      <div>
-                        <SortableHeading
-                          label="Physical %"
-                          direction={directionOf('physicalPct')}
-                          onToggle={() => toggleSort('physicalPct')}
-                          className="uppercase"
-                        />
-                      </div>
-                      <ColumnFilterText value={colFilters.minPhysical} onChange={(v) => setCol('minPhysical', v)} placeholder="≥ %" />
-                    </th>
-                  ) : null}
-                  {isVisible('financialPct') ? (
-                    <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('financialPct'))}>
-                      <div>
-                        <SortableHeading
-                          label="Financial %"
-                          direction={directionOf('financialPct')}
-                          onToggle={() => toggleSort('financialPct')}
-                          className="uppercase"
-                        />
-                      </div>
-                      <ColumnFilterText value={colFilters.minFinancial} onChange={(v) => setCol('minFinancial', v)} placeholder="≥ %" />
-                    </th>
-                  ) : null}
+                  {visibleColumns.map((c) => {
+                    const dir = c.sortValue ? directionOf(c.key) : null;
+                    return (
+                      <th
+                        key={c.key}
+                        className="px-3 py-2 text-left align-top"
+                        aria-sort={c.sortValue ? ariaSortOf(dir) : undefined}
+                      >
+                        <div>
+                          {c.sortValue ? (
+                            <SortableHeading
+                              label={c.label}
+                              direction={dir}
+                              onToggle={() => toggleSort(c.key)}
+                              className="uppercase"
+                            />
+                          ) : (
+                            c.label
+                          )}
+                        </div>
+                        {c.filter ? (
+                          <ColumnFilterControl
+                            spec={c.filter}
+                            value={colFilters[c.key] ?? ''}
+                            onChange={(v) => setFilter(c.key, v)}
+                            rows={items}
+                          />
+                        ) : null}
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
                 {sortedItems.length === 0 ? (
                   <tr>
-                    <td colSpan={visibleColumnCount} className="px-3 py-6 text-center text-[#6B7280]">
+                    <td colSpan={Math.max(visibleColumns.length, 1)} className="px-3 py-6 text-center text-[#6B7280]">
                       No projects match the current column filters.
                     </td>
                   </tr>
@@ -319,34 +312,11 @@ export function DrillTable({
                         idx % 2 === 1 && 'bg-[#FAFAFA]',
                       )}
                     >
-                      {isVisible('sno') ? <td className="px-3 py-2 text-[#9CA3AF]">{idx + 1}</td> : null}
-                      {isVisible('project') ? (
-                        <td className="px-3 py-2 font-semibold text-[#1D4ED8]">{p.projectName}</td>
-                      ) : null}
-                      {isVisible('city') ? <td className="px-3 py-2 text-[#374151]">{p.city ?? '—'}</td> : null}
-                      {isVisible('contractor') ? (
-                        <td className="px-3 py-2 text-[#374151]">{p.contractor ?? '—'}</td>
-                      ) : null}
-                      {isVisible('status') ? (
-                        <td className="px-3 py-2">
-                          <StatusBadge status={p.status} />
+                      {visibleColumns.map((c) => (
+                        <td key={c.key} className={cn('px-3 py-2', c.cellClassName)}>
+                          {c.render(p, idx)}
                         </td>
-                      ) : null}
-                      {isVisible('priority') ? (
-                        <td className="px-3 py-2">
-                          <PriorityBadge priority={p.priority} />
-                        </td>
-                      ) : null}
-                      {isVisible('physicalPct') ? (
-                        <td className="px-3 py-2">
-                          <ProgressBar value={p.effectivePhysicalPct} color="#3B82F6" />
-                        </td>
-                      ) : null}
-                      {isVisible('financialPct') ? (
-                        <td className="px-3 py-2">
-                          <ProgressBar value={p.financialProgressPct} color="#22C55E" />
-                        </td>
-                      ) : null}
+                      ))}
                     </tr>
                   ))
                 )}

@@ -588,7 +588,7 @@ function DashboardTab({
                     <option value="90">&gt; 90 d</option>
                   </select>
                 </ColHead>
-                <ColHead label="LAST UPDATED" caps sortKey="updatedOn" sort={sort} setSort={setSort} />
+                <ColHead label="LAST UPDATED" caps sortKey="updatedOn" sort={sort} setSort={setSort} cycle />
                 <ColHead label="REMARKS" caps />
                 <ColHead label="ACTION" caps />
               </tr>
@@ -681,14 +681,21 @@ function StagesTab({
   const [selected, setSelected] = useState<string[]>([]);
   const [col, setCol] = useState({ name: '', division: '', scheme: '' });
   const [drafts, setDrafts] = useState<Record<string, Partial<Record<PreTenderFieldKey, string>>>>({});
+  // Last Updated three-state sort (bhaveshTask.md §9); null = the stage's own order.
+  const [sort, setSort] = useState<SortState<'updatedOn'> | null>(null);
 
   const def = stageDef(stage)!;
   const idx = STAGE_INDEX[stage];
   const isLast = stage === LAST_STAGE;
   const inStage = useMemo(() => projects.filter((p) => p.stage === stage), [projects, stage]);
-  const rows = inStage
-    .filter((p) => includesCI(p.projectName, col.name))
-    .filter((p) => (!col.division || p.divisionName === col.division) && (!col.scheme || p.schemeNames.includes(col.scheme)));
+  const rows = sortRows(
+    inStage
+      .filter((p) => includesCI(p.projectName, col.name))
+      .filter((p) => (!col.division || p.divisionName === col.division) && (!col.scheme || p.schemeNames.includes(col.scheme))),
+    sort,
+    // ISO timestamps order chronologically as text: descending = most recent first.
+    (p) => p.updatedAt,
+  );
   const divisionOpts = uniq(inStage.map((p) => p.divisionName));
   const schemeOpts = uniq(inStage.flatMap((p) => p.schemeNames));
 
@@ -696,6 +703,7 @@ function StagesTab({
     setSelected([]);
     setDrafts({});
     setCol({ name: '', division: '', scheme: '' });
+    setSort(null);
   }, [stage]);
   // Projects that moved away drop out of the selection.
   useEffect(() => {
@@ -845,7 +853,7 @@ function StagesTab({
                   />
                 ) : null}
                 <th />
-                <ColHead label="LAST UPDATED" caps />
+                <ColHead label="LAST UPDATED" caps sortKey="updatedOn" sort={sort} setSort={setSort} cycle />
                 <ColHead label="ACTIONS" caps />
               </tr>
             </thead>
@@ -885,7 +893,13 @@ function StagesTab({
                       ))}
                       {def.requiresBoqDocument ? (
                         <td>
-                          <BoqCell project={p} editable={canUpdate && p.fields.boqStatus !== 'Approved'} onUpload={onUploadBoq} onWarn={onWarn} />
+                          <BoqCell
+                            project={p}
+                            // Approved freezes the document; the first upload is still allowed (server rule).
+                            editable={canUpdate && (p.fields.boqStatus !== 'Approved' || !p.boqDocument)}
+                            onUpload={onUploadBoq}
+                            onWarn={onWarn}
+                          />
                         </td>
                       ) : null}
                       <td className="nowrap">
@@ -947,7 +961,7 @@ function ColHead<K extends string>({
   sort?: SortState<K> | null;
   setSort?: (s: SortState<K> | null) => void;
   /**
-   * Three-state sort icon (ascending → descending → table default) instead
+   * Three-state sort icon (descending → ascending → table default) instead
    * of the two-state click-the-label sort. Needs a plain-text label.
    */
   cycle?: boolean;

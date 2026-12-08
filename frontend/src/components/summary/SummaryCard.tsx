@@ -27,7 +27,7 @@ interface Props {
 }
 
 /**
- * Card used by the Schemes / Sectors / Districts summary grids. Matches
+ * Card used by the Schemes / Sectors / Divisions summary grids. Matches
  * the reference JSX visual language (accent-tinted count, coloured status
  * pips underneath). Active state flips the card to solid navy.
  */

@@ -71,16 +71,16 @@ const CATEGORIES: Category[] = [
 ];
 
 /**
- * Cities / districts / divisions / sectors cycled so records look varied and
- * real. Division and district names are verified against the seeded lookup
+ * Cities / divisions / sectors cycled so records look varied and
+ * real. Division names are verified against the seeded lookup
  * tables at run time — an unmatched name would silently leave the FK null.
  */
 const PLACES = [
-  { city: 'Bettiah', district: 'West Champaran', division: 'West Champaran', sector: 'Water Supply' },
-  { city: 'Motihari', district: 'East Champaran', division: 'East Champaran', sector: 'Sewerage' },
-  { city: 'Gaya', district: 'Gaya', division: 'Gaya', sector: 'SWD' },
-  { city: 'Buxar', district: 'Buxar', division: 'Buxar', sector: 'Water Supply' },
-  { city: 'Jamui', district: 'Jamui', division: 'Jamui', sector: 'Crematorium' },
+  { city: 'Bettiah', division: 'West Champaran', sector: 'Water Supply' },
+  { city: 'Motihari', division: 'East Champaran', sector: 'Sewerage' },
+  { city: 'Gaya', division: 'Gaya', sector: 'SWD' },
+  { city: 'Buxar', division: 'Buxar', sector: 'Water Supply' },
+  { city: 'Jamui', division: 'Jamui', sector: 'Crematorium' },
 ];
 
 const PBG_BANKS = [
@@ -136,9 +136,7 @@ async function main(): Promise<void> {
   const sectorRows = await db.query.sector.findMany();
   const divisionRows = await db.query.division.findMany();
   const schemeRows = await db.select().from(scheme);
-  const districtRows = await db.query.district.findMany();
   const sectorByName = new Map(sectorRows.map((s) => [s.sectorName, s.sectorId]));
-  const districtByName = new Map(districtRows.map((d) => [d.districtName, d.districtId]));
   const divisionByName = new Map(divisionRows.map((d) => [d.divisionName, d.divisionId]));
 
   if (schemeRows.length === 0) {
@@ -205,7 +203,6 @@ async function main(): Promise<void> {
         agreementNumber: `BUIDCO/AGR/2026/DLY-${shortBucket}-${tag}`,
 
         // ── Location / identification ──
-        districtId: districtByName.get(place.district) ?? null,
         sanctionDate: daysAgo(days + 400),
         deptStuckAt: STUCK_AT[seq % STUCK_AT.length]!,
         sanctionedCostCr: Number((aa * 1.05).toFixed(2)),

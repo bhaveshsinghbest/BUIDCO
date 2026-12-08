@@ -42,7 +42,7 @@ interface NavItem {
 
 /**
  * Phase C2 — PDs are pinned to a single division and shouldn't be looking
- * at portfolio-wide District/Division breakdowns. Hidden client-side in
+ * at portfolio-wide Division breakdowns. Hidden client-side in
  * the sidebar (spec choice: hide entirely). Backend also filters for
  * defence-in-depth if a PD types the URL manually.
  */

@@ -31,7 +31,6 @@ import { db } from '../db/client.js';
 import { toNumberOrNull } from './numbers.js';
 import {
   vCosEotRecords,
-  vDistrictSummary,
   vDivisionSummary,
   vFinancialSecurities,
   vManagementActionSummary,
@@ -313,7 +312,6 @@ export async function getFinancialSecurities(
 export interface PbgExpiryAlert {
   projectId: string;
   projectName: string | null;
-  districtId: number | null;
   city: string | null;
   pbgExpiryDate: string | null;
   daysLeft: number | null;
@@ -327,14 +325,13 @@ export async function getPbgExpiryAlerts(
     return rows.map((r) => ({
       projectId: r.projectId,
       projectName: r.projectName ?? null,
-      districtId: r.districtId ?? null,
       city: r.city ?? null,
       pbgExpiryDate: r.pbgExpiryDate ?? null,
       daysLeft: r.daysLeft ?? null,
     }));
   }
   const result = await db.execute(sql`
-    SELECT project_id, project_name, district_id, city, pbg_expiry_date,
+    SELECT project_id, project_name, city, pbg_expiry_date,
            (pbg_expiry_date - CURRENT_DATE) AS days_left
     FROM project
     WHERE pbg_expiry_date IS NOT NULL
@@ -343,13 +340,12 @@ export async function getPbgExpiryAlerts(
       AND is_portfolio_project(project_id)
     ORDER BY days_left
   `) as unknown as Rows<{
-    project_id: string; project_name: string | null; district_id: number | null;
+    project_id: string; project_name: string | null;
     city: string | null; pbg_expiry_date: string | null; days_left: number | null;
   }>;
   return result.rows.map((r) => ({
     projectId: r.project_id,
     projectName: r.project_name,
-    districtId: r.district_id,
     city: r.city,
     pbgExpiryDate: r.pbg_expiry_date,
     daysLeft: r.days_left,
@@ -368,7 +364,6 @@ export async function getPbgExpiryAlerts(
 export interface InsuranceExpiryAlert {
   projectId: string;
   projectName: string | null;
-  districtId: number | null;
   city: string | null;
   insuranceExpiryDate: string | null;
   daysLeft: number | null;
@@ -382,14 +377,13 @@ export async function getInsuranceExpiryAlerts(
     return rows.map((r) => ({
       projectId: r.projectId,
       projectName: r.projectName ?? null,
-      districtId: r.districtId ?? null,
       city: r.city ?? null,
       insuranceExpiryDate: r.insuranceExpiryDate ?? null,
       daysLeft: r.daysLeft ?? null,
     }));
   }
   const result = await db.execute(sql`
-    SELECT project_id, project_name, district_id, city, insurance_expiry_date,
+    SELECT project_id, project_name, city, insurance_expiry_date,
            (insurance_expiry_date - CURRENT_DATE) AS days_left
     FROM project
     WHERE insurance_expiry_date IS NOT NULL
@@ -398,13 +392,12 @@ export async function getInsuranceExpiryAlerts(
       AND is_portfolio_project(project_id)
     ORDER BY days_left
   `) as unknown as Rows<{
-    project_id: string; project_name: string | null; district_id: number | null;
+    project_id: string; project_name: string | null;
     city: string | null; insurance_expiry_date: string | null; days_left: number | null;
   }>;
   return result.rows.map((r) => ({
     projectId: r.project_id,
     projectName: r.project_name,
-    districtId: r.district_id,
     city: r.city,
     insuranceExpiryDate: r.insurance_expiry_date,
     daysLeft: r.days_left,
@@ -769,59 +762,6 @@ export async function getSectorSummary(
   }));
 }
 
-export interface DistrictSummaryRow {
-  districtId: number;
-  districtName: string;
-  total: number;
-  completed: number;
-  delayed: number;
-  completionRatePct: number | null;
-}
-
-export async function getDistrictSummary(
-  divisionId: number | null = null,
-): Promise<DistrictSummaryRow[]> {
-  if (divisionId === null) {
-    const rows = await db.select().from(vDistrictSummary);
-    return rows.map((r) => ({
-      districtId: r.districtId,
-      districtName: r.districtName,
-      total: r.total ?? 0,
-      completed: r.completed ?? 0,
-      delayed: r.delayed ?? 0,
-      completionRatePct: toNumberOrNull(r.completionRatePct),
-    }));
-  }
-  // PD path — same shape but scoped to their division. Even though the UI
-  // hides the Districts nav item for PDs, filter anyway for defence-in-depth
-  // against direct API access.
-  const result = await db.execute(sql`
-    SELECT d.district_id, d.district_name,
-           COUNT(p.project_id) FILTER (WHERE p.division_id = ${divisionId})                        AS total,
-           COUNT(*) FILTER (WHERE p.status = 'Completed' AND p.division_id = ${divisionId})         AS completed,
-           COUNT(*) FILTER (WHERE p.status = 'Delayed'   AND p.division_id = ${divisionId})         AS delayed,
-           ROUND(COUNT(*) FILTER (WHERE p.status = 'Completed' AND p.division_id = ${divisionId})::NUMERIC
-                 / NULLIF(COUNT(p.project_id) FILTER (WHERE p.division_id = ${divisionId}), 0) * 100, 0) AS completion_rate_pct
-    FROM district d
-    LEFT JOIN project p ON p.district_id = d.district_id AND is_portfolio_project(p.project_id)
-    GROUP BY d.district_id, d.district_name
-    HAVING COUNT(p.project_id) FILTER (WHERE p.division_id = ${divisionId}) > 0
-    ORDER BY total DESC
-  `) as unknown as Rows<{
-    district_id: number; district_name: string;
-    total: number; completed: number; delayed: number;
-    completion_rate_pct: string | null;
-  }>;
-  return result.rows.map((r) => ({
-    districtId: r.district_id,
-    districtName: r.district_name,
-    total: Number(r.total ?? 0),
-    completed: Number(r.completed ?? 0),
-    delayed: Number(r.delayed ?? 0),
-    completionRatePct: toNumberOrNull(r.completion_rate_pct),
-  }));
-}
-
 export interface DivisionSummaryRow {
   divisionId: number;
   divisionName: string;
@@ -996,7 +936,6 @@ export interface OutstandingGapRow {
   projectId: string;
   projectName: string | null;
   sectorId: number | null;
-  districtId: number | null;
   priority: string | null;
   remark: string | null;
   status: string | null;
@@ -1011,7 +950,6 @@ export async function getOutstandingGaps(
       projectId: r.projectId,
       projectName: r.projectName,
       sectorId: r.sectorId,
-      districtId: r.districtId,
       priority: r.priority,
       remark: r.remark,
       status: r.status,
@@ -1027,7 +965,6 @@ export async function getOutstandingGaps(
     projectId: r.projectId,
     projectName: r.projectName,
     sectorId: r.sectorId,
-    districtId: r.districtId,
     priority: r.priority,
     remark: r.remark,
     status: r.status,
@@ -1079,8 +1016,6 @@ export interface CosEotRecord {
   projectId: string;
   projectName: string | null;
   sectorId: number | null;
-  districtId: number | null;
-  /** Task 2 — the register displays Division; districtId stays for callers. */
   divisionId: number | null;
   cosNumber: string | null;
   cosDate: string | null;
@@ -1122,7 +1057,6 @@ export async function listCosEotRecords(
     projectId: r.projectId,
     projectName: r.projectName,
     sectorId: r.sectorId,
-    districtId: r.districtId,
     divisionId: r.divisionId,
     cosNumber: r.cosNumber,
     cosDate: r.cosDate,

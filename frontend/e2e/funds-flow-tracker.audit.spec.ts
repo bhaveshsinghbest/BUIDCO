@@ -147,9 +147,17 @@ test.describe('Funds Flow & UC Tracker', () => {
     await yet.click();
     await expect(panel).toHaveCount(0);
 
-    // A breakup row opens that project in Project-wise.
+    // A breakup row opens that project's fund position card; from there,
+    // "View flow diagram" opens it in Project-wise.
     await page.getByTestId('where-cards').locator('[data-stage=paid]').click();
     await page.getByTestId('fund-breakup-panel').locator('tbody tr', { hasText: 'Fixture Charlie Drainage' }).click();
+    const card = page.getByTestId('fund-project-card');
+    await expect(card).toContainText('Fixture Charlie Drainage');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await page.getByTestId('fund-breakup-panel').locator('tbody tr', { hasText: 'Fixture Charlie Drainage' }).click();
+    await card.getByRole('button', { name: 'View flow diagram' }).click();
+    await expect(card).toHaveCount(0);
     await expect(page.getByRole('tab', { name: '🏗️ Project-wise' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('selected-project')).toContainText('Fixture Charlie Drainage');
   });
@@ -224,9 +232,10 @@ test.describe('Funds Flow & UC Tracker', () => {
     await page.getByLabel('UC not sent only').check();
     await expect(table.locator('tbody tr')).toHaveCount(2);
     await page.getByLabel('UC not sent only').uncheck();
-    await page.getByLabel('Filter by scheme').selectOption('AMRUT 2.0');
+    // exact: the table's own Scheme column filter is "Filter by Scheme".
+    await page.getByLabel('Filter by scheme', { exact: true }).selectOption('AMRUT 2.0');
     await expect(table.locator('tbody tr')).toHaveCount(2);
-    await page.getByLabel('Filter by scheme').selectOption('All');
+    await page.getByLabel('Filter by scheme', { exact: true }).selectOption('All');
     await page.getByLabel('Search project').fill('alpha');
     await expect(table.locator('tbody tr')).toHaveCount(1);
     await page.getByLabel('Search project').fill('no such project');
@@ -234,6 +243,11 @@ test.describe('Funds Flow & UC Tracker', () => {
     await page.getByLabel('Search project').fill('');
 
     await table.locator('tbody tr', { hasText: 'Fixture Alpha STP' }).click();
+    const card = page.getByTestId('fund-project-card');
+    await expect(card).toContainText('Fixture Alpha STP');
+    await expect(card).toContainText('Namami Gange · NMCG – Govt. of India');
+    await expect(card).toContainText('Submitted');
+    await card.getByRole('button', { name: 'View flow diagram' }).click();
     const status = page.getByTestId('project-uc-status');
     await expect(page.getByTestId('selected-project')).toContainText('Namami Gange · NMCG – Govt. of India');
     await expect(status).toContainText('✅ Yes');
@@ -249,6 +263,7 @@ test.describe('Funds Flow & UC Tracker', () => {
     await page.getByRole('button', { name: 'Clear' }).click();
     await expect(page.getByTestId('selected-project')).toHaveCount(0);
     await table.locator('tbody tr', { hasText: 'Fixture Delta Crematorium' }).click();
+    await card.getByRole('button', { name: 'View flow diagram' }).click();
     await page.getByTestId('where-cards').locator('[data-stage=withUDHD]').click();
     await expect(page.getByTestId('fund-breakup-panel')).toContainText('Nothing recorded under this head.');
   });

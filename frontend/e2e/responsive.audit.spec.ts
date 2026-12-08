@@ -38,7 +38,6 @@ const PAGES = [
   { path: '/projects', name: 'Projects' },
   { path: '/schemes', name: 'Schemes' },
   { path: '/sectors', name: 'Sectors' },
-  { path: '/districts', name: 'Districts' },
   { path: '/divisions', name: 'Divisions' },
   { path: '/input-sheet', name: 'Input Sheet' },
   { path: '/cos-eot', name: 'CoS/EoT' },

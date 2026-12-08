@@ -18,16 +18,18 @@ export interface SortState<K extends string = string> {
 export type SortValue = string | number | null | undefined;
 
 /**
- * The three-state cycle behind every sort icon:
- *   default → ascending → descending → default → …
- * Clicking a different column starts that column at ascending.
+ * The three-state cycle behind every sort icon (bhaveshTask.md, 08-Dec):
+ *   default → descending → ascending → default → …
+ * First click = descending (largest amount, latest date, highest priority
+ * first), second = ascending, third = back to the table's own order.
+ * Clicking a different column starts that column at descending.
  */
 export function nextSortState<K extends string>(
   current: SortState<K> | null,
   key: K,
 ): SortState<K> | null {
-  if (!current || current.key !== key) return { key, dir: 'asc' };
-  if (current.dir === 'asc') return { key, dir: 'desc' };
+  if (!current || current.key !== key) return { key, dir: 'desc' };
+  if (current.dir === 'desc') return { key, dir: 'asc' };
   return null;
 }
 

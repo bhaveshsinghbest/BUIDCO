@@ -32,10 +32,18 @@ async function openDrillTable(page: Page): Promise<void> {
   const dash = page.getByRole('dialog', { name: 'Tender Dashboard', exact: true });
   await expect(dash).toBeVisible();
   const buckets = dash.locator('button[aria-pressed]');
+  // The stage buttons and each stage's table draw after their data arrives;
+  // checking at once failed on a busy machine although the table came.
+  await expect(buckets.first()).toBeVisible();
   const n = await buckets.count();
   for (let i = 0; i < n; i++) {
     await buckets.nth(i).click();
-    if (await dash.locator('table').first().isVisible().catch(() => false)) return;
+    const shown = await dash
+      .locator('table')
+      .first()
+      .waitFor({ state: 'visible', timeout: 3_000 })
+      .then(() => true, () => false);
+    if (shown) return;
   }
   throw new Error('no sub-stage produced a table');
 }

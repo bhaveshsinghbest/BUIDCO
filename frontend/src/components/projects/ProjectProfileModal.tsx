@@ -36,7 +36,7 @@ type FieldKey =
   // Project Brief block
   | 'projectBrief'
   // Overview card
-  | 'city' | 'district' | 'division' | 'region' | 'sector' | 'schemes' | 'pd' | 'projectStageV2' | 'contractType'
+  | 'city' | 'division' | 'region' | 'sector' | 'schemes' | 'pd' | 'projectStageV2' | 'contractType'
   // Schedule & Delay card (includes tender NIT details)
   | 'plannedEndDate' | 'revisedEndDate' | 'expectedCompletion'
   | 'scheduledProgressPct' | 'delayReason' | 'deptStuckAt'
@@ -109,7 +109,6 @@ const FIELD_GROUPS: GroupDef[] = [
     group: 'Overview Card',
     fields: [
       { key: 'city',         label: 'City' },
-      { key: 'district',     label: 'District' },
       { key: 'division',     label: 'Division' },
       { key: 'region',       label: 'Region' },
       { key: 'sector',       label: 'Sector' },
@@ -322,9 +321,6 @@ export function ProjectProfileModal({ projectId, onClose, showPreTenderHistory =
   const sectorName  = project?.sectorId
     ? lookups.data?.sectors.find((s) => s.sectorId === project.sectorId)?.sectorName
     : null;
-  const districtName = project?.districtId
-    ? lookups.data?.districts.find((d) => d.districtId === project.districtId)?.districtName
-    : null;
   const divisionRow = project?.divisionId
     ? lookups.data?.divisions.find((d) => d.divisionId === project.divisionId)
     : null;
@@ -360,9 +356,7 @@ export function ProjectProfileModal({ projectId, onClose, showPreTenderHistory =
                              'Within AA';
   const isCostOverrun = costOverrunVal !== null && costOverrunVal > 0;
 
-  const locationDisplay = project?.city
-    ? `${project.city}${districtName ? `, ${districtName}` : ''}`
-    : (districtName ?? '—');
+  const locationDisplay = project?.city ?? '—';
 
   // ── Filtered groups for settings search ───────────────────────────────────
   const lowerSearch = fieldSearch.toLowerCase();
@@ -380,7 +374,6 @@ export function ProjectProfileModal({ projectId, onClose, showPreTenderHistory =
 
   const overviewFields: GridField[] = [
     { label: 'City',               value: project?.city,                 fk: 'city' },
-    { label: 'District',           value: districtName,                  fk: 'district' },
     { label: 'Division',           value: divisionName,                  fk: 'division' },
     { label: 'Region',             value: regionName,                    fk: 'region' },
     { label: 'Sector',             value: sectorName,                    fk: 'sector' },
@@ -746,7 +739,6 @@ export function ProjectProfileModal({ projectId, onClose, showPreTenderHistory =
                 <div className="mt-1 text-[12px] text-[#6B7280]">
                   {sectorName ? `${sectorName} · ` : ''}
                   {schemeNames.length > 0 ? schemeNames.join(', ') : ''}
-                  {districtName ? ` · ${districtName}` : ''}
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <StatusBadge status={project.status} />

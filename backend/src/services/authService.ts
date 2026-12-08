@@ -7,7 +7,7 @@ import { appUser, division, refreshToken, userDivision } from '../db/schema.js';
 import { env, isProduction } from '../env.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { logger } from '../lib/logger.js';
-import { verifyPassword } from '../lib/passwords.js';
+import { verifyPassword, verifyPasswordForUnknownUser } from '../lib/passwords.js';
 import {
   parseRefreshCookie,
   signAccessToken,
@@ -186,6 +186,7 @@ export async function login(
     .limit(1);
 
   if (!row || !row.isActive) {
+    await verifyPasswordForUnknownUser(password);
     throw new HttpError(401, 'INVALID_CREDENTIALS', 'Invalid username or password');
   }
 
