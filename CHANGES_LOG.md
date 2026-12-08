@@ -86,3 +86,41 @@ copy with the old schema: those four failed, Overview worked.
 Verified locally: old schema -> four modules fail; first start applies 0022 and 0023 and they return data; next start
 applies nothing; a deliberately broken migration stops startup and leaves the database unchanged.
 Originals: `C:\Users\spine\Buidco_backups\UDHD_automigrate_20261202_originals`.
+
+### Follow-up: safe with a connection pooler (Neon)
+`backend/src/db/runMigrations.ts` now locks inside each migration's transaction instead of for the whole session.
+Through a pooler in transaction mode (Neon's `-pooler` address) a session lock could stay held on a pooled
+connection and make a later startup wait forever. Verified locally: two simultaneous runs applied each file once,
+no locks remained, a broken migration rolled back, and the server started on an empty and on an up-to-date database.
+`backend/src/db/seedPreTenderDemo.ts` (demo-data script, development tool): checks that every division, district,
+sector and scheme it uses exists before writing anything, so a mismatch cannot leave a partial demo set.
+
+## Column-wise sorting (bhaveshTask.md), 2026-12-08
+
+Frontend only. No API, database or dependency change. New files are undone by deleting them.
+
+Each listed column has a small sort icon beside its heading. Clicking cycles ascending → descending → default order.
+Sorting only re-orders what is displayed: it runs after search/column filters, on the rows already loaded (the current
+page where a table is paged), and the sort stays when filters or the page change. Downloads follow the on-screen order.
+Blank values always sort last.
+
+| Module | Columns | File (under frontend/src) |
+|---|---|---|
+| Sector, Schemes | Status, Priority, Physical %, Financial % | components/summary/DrillTable.tsx (shared drill-in, so District/Division drill-ins get it too) |
+| Projects | AA, Revised AA, Agreement, Physical %, Financial (₹ Cr.), Financial % | components/projects/ProjectsTable.tsx |
+| CoS/EoT | Amount, Variation, EoT Days | pages/CosEotPage.tsx |
+| Management Action | Total, Open, Closed, Progress | pages/MgmtActionsPage.tsx |
+| Pre-Tender Dashboard | Days in Stage, Delay | components/preTender/PreTenderDashboardModal.tsx |
+| Tender Dashboard | Delay | components/tender/TenderDashboardModal.tsx |
+
+Shared code (new): `lib/tableSort.ts` (cycle, comparator, Status/Priority orders), `hooks/useTableSort.ts`,
+`components/ui/SortableHeading.tsx`. Tests (new): `lib/tableSort.test.ts`, `components/ui/SortableHeading.test.tsx`.
+
+Behaviour notes:
+- Status follows the app's dropdown order (Not Started, In Progress, Completed, On Hold, Delayed). Priority ascending is
+  Low → Medium → High; N/A sorts with blanks.
+- Projects / Tender: columns that already sorted on a label click keep that two-state behaviour. They share one sort
+  with the new icons, so only one column is sorted at a time.
+- Pre-Tender: the default order is still "most overdue first", so Delay's descending and default orders look the same.
+- Management Action: the "Total Actions" block is itself a sort, so choosing it clears a column sort and vice versa.
+- CoS/EoT: a missing EoT value shows as "0 d" and sorts as 0.

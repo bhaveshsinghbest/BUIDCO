@@ -10,6 +10,7 @@ import {
 import { useAppSelector } from '../../app/hooks';
 import { selectCurrentUser } from '../../features/auth/authSlice';
 import { useClickOutside } from '../../hooks/useClickOutside';
+import { useTableSort } from '../../hooks/useTableSort';
 import {
   bucketByTenderSubStage,
   displayNitDate,
@@ -24,7 +25,9 @@ import type { Lookups, ProjectListItem, TenderSubStage } from '../../types/api';
 import { cn } from '../../lib/utils';
 import { formatDate } from '../../lib/formatters';
 import { delayDaysOf, matchesDelayWindow, type DelayWindowKey } from '../../lib/projectDelay';
+import { ariaSortOf, sortRows, type SortValue } from '../../lib/tableSort';
 import { DelayFilterDropdown } from '../ui/DelayFilterDropdown';
+import { SortableHeading } from '../ui/SortableHeading';
 import { Button } from '../ui/button';
 import { ColumnFilterText, ColumnFilterSelect, textMatches, selectMatches } from '../ui/ColumnFilter';
 import { ProjectProfileModal } from '../projects/ProjectProfileModal';
@@ -606,18 +609,17 @@ function DashboardTab({
   };
 
   // Standard table sorting — same click-header / arrow-indicator pattern as
-  // the Projects section's table (bhaveshTask.md Task 3), applied here plus
-  // a dedicated Delay column with its own Low→High / High→Low sort.
-  const [sortKey, setSortKey] = useState<DashboardSortKey | null>(null);
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const onSort = (key: DashboardSortKey): void => {
-    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    else {
-      setSortKey(key);
-      setSortDir('asc');
-    }
+  // the Projects section's table (bhaveshTask.md Task 3). Project Name /
+  // Division / NIT Date keep that two-state sort; the Delay column uses the
+  // three-state sort icon (Low→High, High→Low, back to the default order).
+  // One shared state, so only one column is sorted at a time.
+  const { sort, setSort, toggleSort, directionOf } = useTableSort<DashboardSortKey>();
+  const onSort = (key: DashboardSortKey): void =>
+    setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
+  const arrow = (key: DashboardSortKey): string => {
+    const dir = directionOf(key);
+    return dir === 'asc' ? ' ↑' : dir === 'desc' ? ' ↓' : '';
   };
-  const arrow = (key: DashboardSortKey): string => (sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '');
 
   const divisionOptions = useMemo(() => {
     const names = new Set((lookups?.divisions ?? []).map((d) => d.divisionName));
@@ -665,28 +667,17 @@ function DashboardTab({
   }, [drillProjects, colFilters, lookups, filterStatus, filterDivisionTop, filterScheme, filterSector, delayBuckets, delayWindow]);
 
   const sortedDrillProjects = useMemo(() => {
-    if (!sortKey) return filteredDrillProjects;
-    const sortValue = (p: ProjectListItem): string | number | null => {
-      switch (sortKey) {
+    const sortValue = (p: ProjectListItem, key: DashboardSortKey): SortValue => {
+      switch (key) {
         case 'projectName': return p.projectName;
         case 'division': return divisionNameOf(p, lookups);
         case 'nitDate': return p.nitDate;
+        // Same delay maths as the Delay filters; no target date → bottom.
         case 'delay': return delayDaysOf(p);
-        default: return null;
       }
     };
-    const arr = [...filteredDrillProjects];
-    arr.sort((a, b) => {
-      const av = sortValue(a);
-      const bv = sortValue(b);
-      if (av === null || av === undefined) return 1;
-      if (bv === null || bv === undefined) return -1;
-      if (av < bv) return sortDir === 'asc' ? -1 : 1;
-      if (av > bv) return sortDir === 'asc' ? 1 : -1;
-      return 0;
-    });
-    return arr;
-  }, [filteredDrillProjects, sortKey, sortDir, lookups]);
+    return sortRows(filteredDrillProjects, sort, sortValue);
+  }, [filteredDrillProjects, sort, lookups]);
 
   const pendingActive = selectedStage === 'pending';
 
@@ -916,10 +907,14 @@ function DashboardTab({
                         />
                       ) : null}
                     </th>
-                    <th className="px-3 py-2 text-left align-top">
-                      <button type="button" onClick={() => onSort('delay')} className="cursor-pointer hover:text-[#1E3A5F]" title="Sort by delay — Low to High / High to Low">
-                        Delay<span aria-hidden>{arrow('delay')}</span>
-                      </button>
+                    <th className="px-3 py-2 text-left align-top" aria-sort={ariaSortOf(directionOf('delay'))}>
+                      {/* No `uppercase`: this header was already a button, so it
+                          keeps the written case like its sortable neighbours. */}
+                      <SortableHeading
+                        label="Delay"
+                        direction={directionOf('delay')}
+                        onToggle={() => toggleSort('delay')}
+                      />
                       <DelayColumnFilter buckets={delayBuckets} onToggle={toggleDelayBucket} />
                     </th>
                     <th className="px-3 py-2 text-left align-top">

@@ -7,7 +7,9 @@ import { useAppSelector } from '../../app/hooks';
 import { selectCurrentUser } from '../../features/auth/authSlice';
 import { displayNitDate, displayNitNumber } from '../../features/tender/tenderWorkflow';
 import { useClickOutside } from '../../hooks/useClickOutside';
+import { useTableSort } from '../../hooks/useTableSort';
 import { daysBetween, formatCurrencyCr, formatDate, formatPercent } from '../../lib/formatters';
+import { ariaSortOf, sortRows, type SortState } from '../../lib/tableSort';
 import { downloadProjectsExcel, downloadProjectsPdf, downloadProjectsPptx } from '../../lib/projectsExport';
 import { matchesDelayWindow, type DelayWindowKey } from '../../lib/projectDelay';
 import { remarkStyleOf } from '../../lib/remarkTone';
@@ -15,6 +17,7 @@ import { cn } from '../../lib/utils';
 import { Button } from '../ui/button';
 import { ColumnFilterText, ColumnFilterSelect, textMatches, selectMatches, minMatches } from '../ui/ColumnFilter';
 import { DelayFilterDropdown } from '../ui/DelayFilterDropdown';
+import { SortableHeading } from '../ui/SortableHeading';
 import { OmAlertCell } from './OmAlertCell';
 import { InsuranceAlertCell } from './InsuranceAlertCell';
 import { PbgAlertCell } from './PbgAlertCell';
@@ -43,6 +46,12 @@ export interface Column {
   defaultVisible?: boolean;
   render: (row: ProjectListItem, index: number, ctx: LookupCtx) => React.ReactNode;
   sortValue?: (row: ProjectListItem) => string | number | null;
+  /**
+   * Use the three-state sort icon (ascending → descending → default order)
+   * instead of the original two-state click-the-label sort. Both share one
+   * sort state, so only one column is ever sorted at a time.
+   */
+  sortCycle?: boolean;
   /** Plain-text/number value used by the Excel/PDF export (render() returns JSX, so exports need their own accessor). */
   exportValue?: (row: ProjectListItem, ctx: LookupCtx, index: number) => string | number;
 }
@@ -230,6 +239,7 @@ const COLUMNS: Column[] = [
     defaultVisible: true,
     render: (r) => <span className="tabular-nums">{formatCurrencyCr(r.aaAmountCr)}</span>,
     sortValue: (r) => r.aaAmountCr,
+    sortCycle: true,
     exportValue: (r) => formatCurrencyCr(r.aaAmountCr),
   },
   {
@@ -240,6 +250,7 @@ const COLUMNS: Column[] = [
     defaultVisible: false,
     render: (r) => <span className="tabular-nums">{formatCurrencyCr(r.revisedAaAmountCr)}</span>,
     sortValue: (r) => r.revisedAaAmountCr,
+    sortCycle: true,
     exportValue: (r) => formatCurrencyCr(r.revisedAaAmountCr),
   },
   {
@@ -250,6 +261,7 @@ const COLUMNS: Column[] = [
     defaultVisible: true,
     render: (r) => <span className="tabular-nums">{formatCurrencyCr(r.agreementAmountCr)}</span>,
     sortValue: (r) => r.agreementAmountCr,
+    sortCycle: true,
     exportValue: (r) => formatCurrencyCr(r.agreementAmountCr),
   },
   {
@@ -275,6 +287,7 @@ const COLUMNS: Column[] = [
       <ProgressBar value={r.effectivePhysicalPct ?? r.physicalProgressPct} color="#1D4ED8" />
     ),
     sortValue: (r) => r.effectivePhysicalPct ?? r.physicalProgressPct,
+    sortCycle: true,
     exportValue: (r) => formatPercent(r.effectivePhysicalPct ?? r.physicalProgressPct),
   },
   {
@@ -285,6 +298,7 @@ const COLUMNS: Column[] = [
     defaultVisible: false,
     render: (r) => <span className="tabular-nums">{formatCurrencyCr(r.financialProgressCr)}</span>,
     sortValue: (r) => r.financialProgressCr,
+    sortCycle: true,
     exportValue: (r) => formatCurrencyCr(r.financialProgressCr),
   },
   {
@@ -294,6 +308,7 @@ const COLUMNS: Column[] = [
     defaultVisible: true,
     render: (r) => <ProgressBar value={r.financialProgressPct} color="#22C55E" />,
     sortValue: (r) => r.financialProgressPct,
+    sortCycle: true,
     exportValue: (r) => formatPercent(r.financialProgressPct),
   },
   {
@@ -635,6 +650,14 @@ const FILTER_CONFIG: Record<string, FilterConfig> = {
   },
 };
 
+/** Orders rows by the sorted column's `sortValue`; null sort = original (S.No.) order. */
+function sortProjectRows(rows: ProjectListItem[], sort: SortState | null): ProjectListItem[] {
+  const col = sort ? COLUMNS.find((c) => c.key === sort.key) : undefined;
+  if (!col?.sortValue) return rows;
+  const valueOf = col.sortValue;
+  return sortRows(rows, sort, (row) => valueOf(row));
+}
+
 const LS_KEY = 'buidco.projects.columnVisibility.v1';
 
 function loadVisibility(): Record<string, boolean> {
@@ -677,8 +700,8 @@ export function ProjectsTable({ rows, lookups, isFetching, fetchAllRows }: Proje
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [exporting, setExporting] = useState<'excel' | 'pdf' | 'pptx' | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [sortKey, setSortKey] = useState<string>('sno');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  // null = no sort, i.e. the original S.No. order the page arrived in.
+  const { sort, setSort, toggleSort, directionOf } = useTableSort<string>();
   const [profileProjectId, setProfileProjectId] = useState<string | null>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   useClickOutside(exportMenuRef, showExportMenu, () => setShowExportMenu(false));
@@ -765,31 +788,18 @@ export function ProjectsTable({ rows, lookups, isFetching, fetchAllRows }: Proje
     saveVisibility(next);
   };
 
-  const sortedRows = useMemo(() => {
-    if (sortKey === 'sno') return filteredRows;
-    const col = COLUMNS.find((c) => c.key === sortKey);
-    if (!col?.sortValue) return filteredRows;
-    const arr = [...filteredRows];
-    arr.sort((a, b) => {
-      const av = col.sortValue!(a);
-      const bv = col.sortValue!(b);
-      if (av === null || av === undefined) return 1;
-      if (bv === null || bv === undefined) return -1;
-      if (av < bv) return sortDir === 'asc' ? -1 : 1;
-      if (av > bv) return sortDir === 'asc' ? 1 : -1;
-      return 0;
-    });
-    return arr;
-  }, [filteredRows, sortKey, sortDir]);
+  // Sorts only the rows already filtered, and only for display (the
+  // current page as delivered by the server stays untouched in `rows`).
+  const sortedRows = useMemo(() => sortProjectRows(filteredRows, sort), [filteredRows, sort]);
 
-  const onSort = (key: string): void => {
-    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    else {
-      setSortKey(key);
-      setSortDir('asc');
-    }
+  // Original two-state sort (click the label: ascending ⇄ descending), kept
+  // as-is for every column not marked `sortCycle`.
+  const onSort = (key: string): void =>
+    setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
+  const arrow = (key: string): string => {
+    const dir = directionOf(key);
+    return dir === 'asc' ? ' ↑' : dir === 'desc' ? ' ↓' : '';
   };
-  const arrow = (key: string): string => (sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '');
 
   const runExport = async (format: 'excel' | 'pdf' | 'pptx'): Promise<void> => {
     setShowExportMenu(false);
@@ -801,8 +811,11 @@ export function ProjectsTable({ rows, lookups, isFetching, fetchAllRows }: Proje
       // fetchAllRows() bypasses pagination, not the user's filters. The
       // delay window used to be left out, so "More than 90 Days" on screen
       // still downloaded every project.
-      const allRows = (await fetchAllRows()).filter(
-        (r) => matchesAllFilters(r) && matchesDelayWindow(r, delayWindow),
+      // The active column sort applies too, so the file reads in the same
+      // order as the table.
+      const allRows = sortProjectRows(
+        (await fetchAllRows()).filter((r) => matchesAllFilters(r) && matchesDelayWindow(r, delayWindow)),
+        sort,
       );
       if (format === 'excel') await downloadProjectsExcel(visibleColumns, allRows, ctx);
       else if (format === 'pdf') await downloadProjectsPdf(visibleColumns, allRows, ctx);
@@ -940,9 +953,18 @@ export function ProjectsTable({ rows, lookups, isFetching, fetchAllRows }: Proje
                       c.align === 'right' ? 'text-right' : c.align === 'center' ? 'text-center' : 'text-left',
                     )}
                     style={c.minWidth ? { minWidth: c.minWidth } : undefined}
+                    aria-sort={c.sortValue ? ariaSortOf(directionOf(c.key)) : undefined}
                   >
                     <div>
-                      {c.sortValue ? (
+                      {c.sortValue && c.sortCycle ? (
+                        // No `uppercase` here: this table's sortable labels are
+                        // buttons, which already render in their written case.
+                        <SortableHeading
+                          label={c.label}
+                          direction={directionOf(c.key)}
+                          onToggle={() => toggleSort(c.key)}
+                        />
+                      ) : c.sortValue ? (
                         <button
                           type="button"
                           onClick={() => onSort(c.key)}

@@ -8,9 +8,12 @@ import { Card, CardContent } from '../components/ui/card';
 import { Skeleton } from '../components/ui/skeleton';
 import { ColumnFilterText, textMatches, minMatches } from '../components/ui/ColumnFilter';
 import { ColumnsButton, ExportButton, useColumnVisibility, type ToolbarColumn } from '../components/ui/TableToolbar';
+import { SortableHeading } from '../components/ui/SortableHeading';
+import { useTableSort } from '../hooks/useTableSort';
 import { useTableExport, type ExportColumn, type ExportFormat } from '../lib/tableExport';
+import { ariaSortOf, sortRows, type SortValue } from '../lib/tableSort';
 import { cn } from '../lib/utils';
-import type { OpenClosedStatus } from '../types/api';
+import type { MgmtActionSummaryRow, OpenClosedStatus } from '../types/api';
 
 /** Drives both the existing pill row and the clickable summary blocks —
  *  kept as one source of truth so the two controls stay in sync no matter
@@ -40,6 +43,24 @@ const MGMT_COLUMNS: ToolbarColumn[] = [
   { key: 'progress', label: 'Progress' },
 ];
 const MGMT_STORAGE_KEY = 'buidco.mgmtActions.columns.v1';
+
+/** Three-state sortable columns (bhaveshTask.md — Management Action). */
+type MgmtSortKey = 'total' | 'open' | 'closed' | 'progress';
+
+function mgmtSortValue(r: MgmtActionSummaryRow, key: MgmtSortKey): SortValue {
+  switch (key) {
+    case 'total':
+      return r.totalItems;
+    case 'open':
+      return r.openItems;
+    case 'closed':
+      return r.closedItems;
+    case 'progress':
+      // Unrounded closed/total share, so rows showing the same rounded
+      // percentage still order correctly. No actions shows as 0%, sorts as 0.
+      return r.totalItems > 0 ? (r.closedItems / r.totalItems) * 100 : 0;
+  }
+}
 
 interface MgmtExportRow {
   sno: number;
@@ -78,6 +99,15 @@ export function MgmtActionsPage(): JSX.Element {
           : viewMode === 'closed' ? 'closed'
             : null;
 
+  // Column sort (three-state icons). The "Total Actions" block is itself a
+  // sort (by total, high → low), so the two are kept mutually exclusive:
+  // choosing one releases the other, and only one ordering ever applies.
+  const { sort, toggleSort, directionOf, resetSort } = useTableSort<MgmtSortKey>();
+  const onColumnSort = (key: MgmtSortKey): void => {
+    setSortByTotal(false);
+    toggleSort(key);
+  };
+
   const setMetric = (key: MetricKey): void => {
     if (activeMetric === key) {
       // Click again to clear back to the unfiltered default.
@@ -85,6 +115,7 @@ export function MgmtActionsPage(): JSX.Element {
       setSortByTotal(false);
       return;
     }
+    if (key === 'totalActions') resetSort();
     setSortByTotal(key === 'totalActions');
     setViewMode(key === 'open' ? 'open' : key === 'closed' ? 'closed' : 'all');
   };
@@ -109,6 +140,11 @@ export function MgmtActionsPage(): JSX.Element {
     return subset;
   }, [data, viewMode, sortByTotal, colFilters]);
 
+  // The order above (incl. the open/closed views' own ordering) is the
+  // default; a column sort re-orders it for display, and resetting the sort
+  // returns to it.
+  const sortedRows = useMemo(() => sortRows(rows, sort, mgmtSortValue), [rows, sort]);
+
   const totals = useMemo(() => {
     const all = data?.items ?? [];
     return {
@@ -123,7 +159,7 @@ export function MgmtActionsPage(): JSX.Element {
   const { exporting, error: exportError, run } = useTableExport<MgmtExportRow>();
 
   const runExport = (format: ExportFormat): void => {
-    const exportRows: MgmtExportRow[] = rows.map((r, i) => ({
+    const exportRows: MgmtExportRow[] = sortedRows.map((r, i) => ({
       sno: i + 1,
       project: r.projectName ?? r.projectId,
       total: r.totalItems,
@@ -262,28 +298,58 @@ export function MgmtActionsPage(): JSX.Element {
                       </th>
                     ) : null}
                     {isVisible('total') ? (
-                      <th className="px-4 py-2 text-right align-top">
-                        <div>Total</div>
+                      <th className="px-4 py-2 text-right align-top" aria-sort={ariaSortOf(directionOf('total'))}>
+                        <div>
+                          <SortableHeading
+                            label="Total"
+                            direction={directionOf('total')}
+                            onToggle={() => onColumnSort('total')}
+                            className="uppercase"
+                          />
+                        </div>
                         <ColumnFilterText value={colFilters.minTotal} onChange={(v) => setCol('minTotal', v)} placeholder="≥" align="right" />
                       </th>
                     ) : null}
                     {isVisible('open') ? (
-                      <th className="px-4 py-2 text-right align-top">
-                        <div>Open</div>
+                      <th className="px-4 py-2 text-right align-top" aria-sort={ariaSortOf(directionOf('open'))}>
+                        <div>
+                          <SortableHeading
+                            label="Open"
+                            direction={directionOf('open')}
+                            onToggle={() => onColumnSort('open')}
+                            className="uppercase"
+                          />
+                        </div>
                         <ColumnFilterText value={colFilters.minOpen} onChange={(v) => setCol('minOpen', v)} placeholder="≥" align="right" />
                       </th>
                     ) : null}
                     {isVisible('closed') ? (
-                      <th className="px-4 py-2 text-right align-top">
-                        <div>Closed</div>
+                      <th className="px-4 py-2 text-right align-top" aria-sort={ariaSortOf(directionOf('closed'))}>
+                        <div>
+                          <SortableHeading
+                            label="Closed"
+                            direction={directionOf('closed')}
+                            onToggle={() => onColumnSort('closed')}
+                            className="uppercase"
+                          />
+                        </div>
                         <ColumnFilterText value={colFilters.minClosed} onChange={(v) => setCol('minClosed', v)} placeholder="≥" align="right" />
                       </th>
                     ) : null}
-                    {isVisible('progress') ? <th className="px-4 py-2 text-right align-top">Progress</th> : null}
+                    {isVisible('progress') ? (
+                      <th className="px-4 py-2 text-right align-top" aria-sort={ariaSortOf(directionOf('progress'))}>
+                        <SortableHeading
+                          label="Progress"
+                          direction={directionOf('progress')}
+                          onToggle={() => onColumnSort('progress')}
+                          className="uppercase"
+                        />
+                      </th>
+                    ) : null}
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r, idx) => {
+                  {sortedRows.map((r, idx) => {
                     const pct = r.totalItems > 0 ? Math.round((r.closedItems / r.totalItems) * 100) : 0;
                     return (
                       <tr

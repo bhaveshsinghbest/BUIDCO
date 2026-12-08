@@ -7,7 +7,10 @@ import { Card, CardContent } from '../components/ui/card';
 import { Skeleton } from '../components/ui/skeleton';
 import { ColumnFilterText, ColumnFilterSelect, textMatches, selectMatches, minMatches } from '../components/ui/ColumnFilter';
 import { ColumnsButton, ExportButton, useColumnVisibility, type ToolbarColumn } from '../components/ui/TableToolbar';
+import { SortableHeading } from '../components/ui/SortableHeading';
+import { useTableSort } from '../hooks/useTableSort';
 import { useTableExport, type ExportColumn, type ExportFormat } from '../lib/tableExport';
+import { ariaSortOf, sortRows, type SortState, type SortValue } from '../lib/tableSort';
 import { cn } from '../lib/utils';
 import { formatCurrencyCr, formatDate } from '../lib/formatters';
 import { CosEotDetailDialog } from '../components/cosEot/CosEotDetailDialog';
@@ -59,6 +62,26 @@ const COS_COLUMNS: ToolbarColumn[] = [
 // so reusing v1 would leave the new Division column hidden for everyone who
 // had already opened this page and had a map without a `division` key.
 const COS_STORAGE_KEY = 'buidco.cosEot.columns.v2';
+
+/** Three-state sortable columns (bhaveshTask.md — CoS/EoT). */
+type CosSortKey = 'amount' | 'variation' | 'eotDays';
+
+function cosSortValue(r: CosEotRecord, key: CosSortKey): SortValue {
+  switch (key) {
+    case 'amount':
+      return r.cosAmountCr;
+    case 'variation':
+      return r.variationPct;
+    case 'eotDays':
+      // The cell (and the page total) shows a missing value as "0 d", so it
+      // sorts as 0 rather than dropping below rows that really show 0.
+      return r.eotDaysGranted ?? 0;
+  }
+}
+
+function sortCosRecords(records: CosEotRecord[], sort: SortState<CosSortKey> | null): CosEotRecord[] {
+  return sortRows(records, sort, cosSortValue);
+}
 
 interface CosExportRow {
   sno: number;
@@ -138,6 +161,12 @@ export function CosEotPage(): JSX.Element {
     [data, colFilters],
   );
 
+  // Sorts the filtered rows of the current page for display only. The sort
+  // survives paging (Next/Prev re-sort the new page) and resetting it brings
+  // back the register's own order (newest CoS date first).
+  const { sort, toggleSort, directionOf } = useTableSort<CosSortKey>();
+  const sortedItems = useMemo(() => sortCosRecords(filteredItems, sort), [filteredItems, sort]);
+
   /** The open record, resolved fresh from the current page of results. */
   const selectedRecord = useMemo<CosEotRecord | null>(
     () => (data?.items ?? []).find((r) => r.cosId === selectedCosId) ?? null,
@@ -179,7 +208,7 @@ export function CosEotPage(): JSX.Element {
     setExportFetchError(null);
     let records: CosEotRecord[];
     try {
-      records = (await fetchAllRecords()).filter(matchesColFilters);
+      records = sortCosRecords((await fetchAllRecords()).filter(matchesColFilters), sort);
     } catch {
       setExportFetchError('Could not load all CoS/EoT records for the download. Please try again.');
       return;
@@ -321,14 +350,28 @@ export function CosEotPage(): JSX.Element {
                       </th>
                     ) : null}
                     {isVisible('amount') ? (
-                      <th className="px-3 py-2 text-right align-top">
-                        <div>Amount</div>
+                      <th className="px-3 py-2 text-right align-top" aria-sort={ariaSortOf(directionOf('amount'))}>
+                        <div>
+                          <SortableHeading
+                            label="Amount"
+                            direction={directionOf('amount')}
+                            onToggle={() => toggleSort('amount')}
+                            className="uppercase"
+                          />
+                        </div>
                         <ColumnFilterText value={colFilters.minAmount} onChange={(v) => setCol('minAmount', v)} placeholder="≥ Cr" align="right" />
                       </th>
                     ) : null}
                     {isVisible('variation') ? (
-                      <th className="px-3 py-2 text-right align-top">
-                        <div>Variation</div>
+                      <th className="px-3 py-2 text-right align-top" aria-sort={ariaSortOf(directionOf('variation'))}>
+                        <div>
+                          <SortableHeading
+                            label="Variation"
+                            direction={directionOf('variation')}
+                            onToggle={() => toggleSort('variation')}
+                            className="uppercase"
+                          />
+                        </div>
                         <ColumnFilterText value={colFilters.minVariation} onChange={(v) => setCol('minVariation', v)} placeholder="≥ %" align="right" />
                       </th>
                     ) : null}
@@ -339,8 +382,15 @@ export function CosEotPage(): JSX.Element {
                       </th>
                     ) : null}
                     {isVisible('eotDays') ? (
-                      <th className="px-3 py-2 text-right align-top">
-                        <div>EoT Days</div>
+                      <th className="px-3 py-2 text-right align-top" aria-sort={ariaSortOf(directionOf('eotDays'))}>
+                        <div>
+                          <SortableHeading
+                            label="EoT Days"
+                            direction={directionOf('eotDays')}
+                            onToggle={() => toggleSort('eotDays')}
+                            className="uppercase"
+                          />
+                        </div>
                         <ColumnFilterText value={colFilters.minEotDays} onChange={(v) => setCol('minEotDays', v)} placeholder="≥" align="right" />
                       </th>
                     ) : null}
@@ -348,7 +398,7 @@ export function CosEotPage(): JSX.Element {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredItems.map((r, idx) => (
+                  {sortedItems.map((r, idx) => (
                     <tr
                       key={r.cosId}
                       className={cn(

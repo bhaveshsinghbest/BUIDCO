@@ -32,6 +32,8 @@ import type { MoveResult, PreTenderFieldKey, PreTenderProject, PreTenderStageKey
 import { ProjectProfileModal } from '../projects/ProjectProfileModal';
 import { PreTenderHistoryContent, documentHref } from './PreTenderHistoryContent';
 import { nameFromColumn } from '../../lib/a11y';
+import { ariaSortOf, nextSortState, sortRows, type SortState, type SortValue } from '../../lib/tableSort';
+import { SortableHeading } from '../ui/SortableHeading';
 import './preTenderDashboard.css';
 
 /**
@@ -348,6 +350,30 @@ const EMPTY_COL = { name: '', division: '', department: '', scheme: '', stage: '
 type Row = PreTenderProject & { inStage: number | null; overdue: number | null };
 type SortKey = 'name' | 'division' | 'stage' | 'inStage' | 'overdue' | 'updatedOn';
 
+/**
+ * The table's default order (most overdue first). It applies whenever no
+ * column sort is chosen, which is what the third click of a three-state sort
+ * icon (Days in Stage / Delay) returns to.
+ */
+const DEFAULT_SORT: SortState<SortKey> = { key: 'overdue', dir: 'desc' };
+
+function preTenderSortValue(p: Row, key: SortKey): SortValue {
+  switch (key) {
+    case 'name':
+      return p.projectName;
+    case 'division':
+      return p.divisionName;
+    case 'stage':
+      return STAGE_INDEX[p.stage];
+    case 'inStage':
+      return p.inStage;
+    case 'overdue':
+      return p.overdue;
+    case 'updatedOn':
+      return p.updatedAt;
+  }
+}
+
 const delayPass = (p: Row, v: string): boolean =>
   !v || (v === 'delayed' ? (p.overdue ?? 0) > 0 : v === 'ontrack' ? p.overdue === 0 : (p.overdue ?? 0) > Number(v));
 
@@ -373,7 +399,8 @@ function DashboardTab({
   const [card, setCard] = useState<PreTenderStageKey | 'ALL'>('ALL');
   const [top, setTop] = useState({ ...EMPTY_TOP, division: lockedDivision ?? '' });
   const [col, setCol] = useState(EMPTY_COL);
-  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'overdue', dir: 'desc' });
+  // null = no column sort chosen → DEFAULT_SORT order.
+  const [sort, setSort] = useState<SortState<SortKey> | null>(null);
 
   useEffect(() => {
     if (lockedDivision) setTop((t) => ({ ...t, division: lockedDivision }));
@@ -406,30 +433,8 @@ function DashboardTab({
       .filter((p) => includesCI(p.projectName, col.name) && includesCI(p.department, col.department))
       .filter((p) => (!col.division || p.divisionName === col.division) && (!col.scheme || p.schemeNames.includes(col.scheme)) && (!col.stage || p.stage === col.stage))
       .filter((p) => delayPass(p, col.delay));
-    const dir = sort.dir === 'asc' ? 1 : -1;
-    const val = (p: Row): string | number | null => {
-      switch (sort.key) {
-        case 'name':
-          return p.projectName;
-        case 'division':
-          return p.divisionName;
-        case 'stage':
-          return STAGE_INDEX[p.stage];
-        case 'inStage':
-          return p.inStage;
-        case 'overdue':
-          return p.overdue;
-        case 'updatedOn':
-          return p.updatedAt;
-      }
-    };
-    return r.sort((a, b) => {
-      const va = val(a);
-      const vb = val(b);
-      if (va == null) return 1;
-      if (vb == null) return -1;
-      return (typeof va === 'string' ? va.localeCompare(String(vb)) : va - Number(vb)) * dir;
-    });
+    // Blank values (no stage date / no target) stay at the bottom either way.
+    return sortRows(r, sort ?? DEFAULT_SORT, preTenderSortValue);
   }, [projects, card, top, col, sort]);
 
   const setT = (k: keyof typeof EMPTY_TOP) => (e: React.ChangeEvent<HTMLSelectElement>) => setTop((f) => ({ ...f, [k]: e.target.value }));
@@ -571,8 +576,8 @@ function DashboardTab({
                     ))}
                   </select>
                 </ColHead>
-                <ColHead label="DAYS IN STAGE" caps sortKey="inStage" sort={sort} setSort={setSort} />
-                <ColHead label="Delay" sortKey="overdue" sort={sort} setSort={setSort}>
+                <ColHead label="DAYS IN STAGE" caps sortKey="inStage" sort={sort} setSort={setSort} cycle />
+                <ColHead label="Delay" sortKey="overdue" sort={sort} setSort={setSort} cycle>
                   <select value={col.delay} onChange={setC('delay')}>
                     <option value="">All</option>
                     <option value="delayed">Delayed</option>
@@ -933,19 +938,37 @@ function ColHead<K extends string>({
   sortKey,
   sort,
   setSort,
+  cycle,
   children,
 }: {
   label: ReactNode;
   caps?: boolean;
   sortKey?: K;
-  sort?: { key: K; dir: 'asc' | 'desc' };
-  setSort?: (s: { key: K; dir: 'asc' | 'desc' }) => void;
+  sort?: SortState<K> | null;
+  setSort?: (s: SortState<K> | null) => void;
+  /**
+   * Three-state sort icon (ascending → descending → table default) instead
+   * of the two-state click-the-label sort. Needs a plain-text label.
+   */
+  cycle?: boolean;
   children?: ReactNode;
 }): JSX.Element {
   const on = sortKey !== undefined && sort?.key === sortKey;
+  const direction = on ? sort!.dir : null;
+  const cycleLabel = cycle && typeof label === 'string' ? label : null;
   return (
-    <th className={caps ? 'caps' : ''} aria-sort={on ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
-      {sortKey && setSort ? (
+    <th
+      className={caps ? 'caps' : ''}
+      aria-sort={cycleLabel !== null ? ariaSortOf(direction) : on ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+    >
+      {sortKey && setSort && cycleLabel !== null ? (
+        <SortableHeading
+          label={cycleLabel}
+          direction={direction}
+          onToggle={() => setSort(nextSortState(sort ?? null, sortKey))}
+          className="th-sort"
+        />
+      ) : sortKey && setSort ? (
         <button type="button" className="th-sort" onClick={() => setSort({ key: sortKey, dir: on && sort!.dir === 'asc' ? 'desc' : 'asc' })}>
           {label}
           <span aria-hidden>{on ? (sort!.dir === 'asc' ? ' ↑' : ' ↓') : ''}</span>

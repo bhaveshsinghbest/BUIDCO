@@ -266,6 +266,24 @@ async function main(): Promise<void> {
     return row[idKey] as number;
   };
 
+  // Check every name the demo projects use BEFORE writing anything, so a
+  // database with different reference data (e.g. a live one) gets a clear
+  // list instead of half a demo set.
+  const total = PLAN.reduce((sum, g) => sum + g.scenarios.length, 0);
+  const missing = new Set<string>();
+  for (const ref of REFS.slice(0, total)) {
+    if (!divs.some((r) => r.divisionName === ref.division)) missing.add(`division "${ref.division}"`);
+    if (!dists.some((r) => r.districtName === ref.district)) missing.add(`district "${ref.district}"`);
+    if (!sectors.some((r) => r.sectorName === ref.sector)) missing.add(`sector "${ref.sector}"`);
+    for (const s of ref.schemes) if (!schemes.some((r) => r.schemeName === s)) missing.add(`scheme "${s}"`);
+  }
+  if (missing.size > 0) {
+    throw new Error(
+      `Nothing was written. This database has no ${[...missing].join(', ')}. ` +
+        'Add them (Sectors / Schemes pages, or the reference data) and run the script again.',
+    );
+  }
+
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   let n = 0;
