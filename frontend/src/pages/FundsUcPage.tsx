@@ -21,6 +21,7 @@ import { FundCard, FundCardHeader, FundEmptyState, StageLegend, UcStatusPill } f
 import { UcPanel } from '../components/fundsUc/UcPanel';
 import { ProjectProfileModal } from '../components/projects/ProjectProfileModal';
 import { Skeleton } from '../components/ui/skeleton';
+import { useSectionHistory } from '../hooks/useSectionHistory';
 import {
   agencyOf,
   aggregateFlow,
@@ -76,7 +77,20 @@ export function FundsUcPage(): JSX.Element {
   const [profileId, setProfileId] = useState<string | null>(null);
   /** The project whose fund position card is open (bhaveshTask.md §13). */
   const [detailId, setDetailId] = useState<string | null>(null);
+  /** The fund card the open profile was reached from: the profile's Back returns to it. */
+  const [profileFromCard, setProfileFromCard] = useState<string | null>(null);
   const topRef = useRef<HTMLElement>(null);
+
+  // Back steps through the views visited here (Overall / Scheme-wise /
+  // Project-wise and the scheme or project picked in them) before leaving.
+  useSectionHistory(
+    { view, selScheme, selProjId },
+    (s) => {
+      setView(s.view);
+      setSelScheme(s.selScheme);
+      setSelProjId(s.selProjId);
+    },
+  );
 
   const real = useMemo(() => (listQ.data?.items ?? []).map(entryToFundProject).filter(isFundTracked), [listQ.data]);
   // Sample numbers only ever stand in for an empty tracker (T-18).
@@ -316,11 +330,29 @@ export function FundsUcPage(): JSX.Element {
           }}
           onOpenProfile={() => {
             setDetailId(null);
+            setProfileFromCard(detailRow.p.id);
             setProfileId(detailRow.p.id);
           }}
         />
       ) : null}
-      <ProjectProfileModal projectId={profileId} onClose={() => setProfileId(null)} />
+      <ProjectProfileModal
+        projectId={profileId}
+        onClose={() => {
+          setProfileId(null);
+          setProfileFromCard(null);
+        }}
+        // Opened from a fund card: Back goes back to that card, the screen
+        // the user came from. ✕ / Esc / outside click still close it.
+        onBack={
+          profileFromCard
+            ? () => {
+                setProfileId(null);
+                setDetailId(profileFromCard);
+                setProfileFromCard(null);
+              }
+            : undefined
+        }
+      />
     </article>
   );
 }

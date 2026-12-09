@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { BUIDCO_LOGO_URI } from '../../assets/buidcoLogo';
+import { markOpenPanel, openPanelOf } from '../../lib/backNavigation';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { useLogoutMutation } from '../../app/api/authApi';
 import {
@@ -13,6 +14,7 @@ import { useOnNavigation } from '../../hooks/useOnNavigation';
 import { MdSchemeSummaryModal } from '../md/MdSchemeSummaryModal';
 import { PreTenderDashboardModal } from '../preTender/PreTenderDashboardModal';
 import { TenderDashboardModal } from '../tender/TenderDashboardModal';
+import { PageBackButton, SectionBackProvider } from './PageBackButton';
 import { Sidebar } from './Sidebar';
 import { TopNav } from './TopNav';
 
@@ -40,13 +42,26 @@ export function AppShell(): JSX.Element {
   // Pre-Tender Dashboard — same docked-panel model as Tender; only one of the
   // two is open at a time, so switching between them is a single click.
   const [preTenderOpen, setPreTenderOpen] = useState<boolean>(false);
+  // Opening a panel marks the current history entry with it, and closing it
+  // by hand clears the mark (lib/backNavigation.ts). Leaving it open by
+  // navigating away keeps the mark, so Back to this entry reopens the panel.
   const openTender = useCallback((): void => {
     setPreTenderOpen(false);
     setTenderOpen(true);
+    markOpenPanel('tender');
   }, []);
   const openPreTender = useCallback((): void => {
     setTenderOpen(false);
     setPreTenderOpen(true);
+    markOpenPanel('preTender');
+  }, []);
+  const closeTender = useCallback((): void => {
+    setTenderOpen(false);
+    markOpenPanel(null);
+  }, []);
+  const closePreTender = useCallback((): void => {
+    setPreTenderOpen(false);
+    markOpenPanel(null);
   }, []);
   // The dashboard panels have no route, so navigating is what dismisses them —
   // including a link to the page already underneath (Overview while on "/").
@@ -58,6 +73,23 @@ export function AppShell(): JSX.Element {
     setPreTenderOpen(false);
   }, []);
   useOnNavigation(closeOverlays);
+
+  // Back (or Forward) onto an entry a panel was open on brings the panel
+  // back — e.g. Back from a project's "Other Details" page opened out of the
+  // Tender Dashboard returns to the dashboard, not to the page beneath it.
+  // Runs after closeOverlays above, so the reopen wins. Not on first load:
+  // a reload starts with the panels closed, as it always has.
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const lastLocationKey = useRef(location.key);
+  useEffect(() => {
+    const from = lastLocationKey.current;
+    lastLocationKey.current = location.key;
+    if (from === location.key || navigationType !== 'POP') return;
+    const panel = openPanelOf(location.state);
+    if (panel === 'tender') openTender();
+    else if (panel === 'preTender') openPreTender();
+  }, [location, navigationType, openTender, openPreTender]);
 
   // Session ends after a full hour with no interaction — and only then.
   // Mounted here rather than in App so the timer exists exactly as long as
@@ -142,6 +174,7 @@ export function AppShell(): JSX.Element {
             // happen. On desktop the two coexist and this never fires.
             setTenderOpen(false);
             setPreTenderOpen(false);
+            markOpenPanel(null);
             setMobileOpen(true);
           }}
         />
@@ -158,7 +191,18 @@ export function AppShell(): JSX.Element {
           />
           <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-3 py-4 focus:outline-none sm:px-4 sm:py-6">
             <div className="mx-auto max-w-[1400px]">
-              <Outlet />
+              {/* Back on every module page except Overview, the home page
+                  (bhaveshTask.md). One place, so it sits identically above
+                  every page's own header; the provider lets the page under
+                  it hand over its sections first (useSectionHistory). */}
+              <SectionBackProvider>
+                {location.pathname !== '/' ? (
+                  <nav aria-label="Back" className="mb-3 flex">
+                    <PageBackButton />
+                  </nav>
+                ) : null}
+                <Outlet />
+              </SectionBackProvider>
             </div>
           </main>
         </div>
@@ -169,11 +213,11 @@ export function AppShell(): JSX.Element {
       />
       <PreTenderDashboardModal
         open={preTenderOpen}
-        onClose={() => setPreTenderOpen(false)}
+        onClose={closePreTender}
       />
       <TenderDashboardModal
         open={tenderOpen}
-        onClose={() => setTenderOpen(false)}
+        onClose={closeTender}
       />
     </div>
   );

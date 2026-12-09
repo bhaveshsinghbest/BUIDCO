@@ -26,6 +26,7 @@ import { Button } from '../components/ui/button';
 import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../lib/utils';
 import { draftToPayload, useProjectDraft } from '../hooks/useProjectDraft';
+import { useSectionHistory } from '../hooks/useSectionHistory';
 import templateUrl from '../assets/Template.xlsx';
 
 type SectionId =
@@ -118,6 +119,23 @@ export function InputSheetPage(): JSX.Element {
   const [groupOverride, setGroupOverride] = useState<SectionGroup | null>(ALL_GROUP);
   const [flash, setFlash] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
   const activeGroup: SectionGroup = groupOverride ?? groupOf(section);
+
+  // Back steps through the form tabs visited here (ALL Fields / Fixed /
+  // Variable and their sub-sections) before leaving the page. Under ALL
+  // Fields every section is on screen, so which one is "current" does not
+  // count as a place there.
+  useSectionHistory(
+    { group: activeGroup, section: activeGroup === ALL_GROUP ? null : section },
+    (s) => {
+      if (s.group === ALL_GROUP || s.section === null) {
+        setGroupOverride(ALL_GROUP);
+        return;
+      }
+      setGroupOverride(null);
+      setSection(s.section);
+    },
+  );
+
   const activeSubTabs =
     activeGroup === 'fixed'
       ? FIXED_SECTIONS

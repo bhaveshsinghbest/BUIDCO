@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useAppSelector } from '../app/hooks';
+import { useSectionHistory } from '../hooks/useSectionHistory';
 import { selectCurrentUser } from '../features/auth/authSlice';
 import { useGetSchemeSummaryQuery, useGetSchemeChartQuery } from '../app/api/kpisApi';
 import { useCreateSchemeMutation, useDeleteSchemeMutation } from '../app/api/lookupsApi';
@@ -74,6 +75,17 @@ export function SchemesPage(): JSX.Element {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [activeMetric, setActiveMetric] = useState<MetricKey | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+
+  // Back steps through the drill-downs opened here (a scheme's projects, a
+  // metric's list) before leaving the page.
+  useSectionHistory(
+    { selectedId, activeMetric },
+    (s) => {
+      setSelectedId(s.selectedId);
+      setActiveMetric(s.activeMetric);
+    },
+    { isValid: (s) => s.selectedId === null || (summary.data?.items ?? []).some((r) => r.schemeId === s.selectedId) },
+  );
 
   const totals = useMemo(() => {
     const items = summary.data?.items ?? [];

@@ -25,6 +25,7 @@
 import { eq, inArray, sql } from 'drizzle-orm';
 import { db, pool } from './client.js';
 import { assertDemoSeedingAllowed } from './seedGuard.js';
+import { demoBoqPdf } from './demoPdf.js';
 import {
   auditLog,
   division,
@@ -181,32 +182,6 @@ const iso = (d: Date): string => {
   const dd = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${dd}`;
 };
-
-/** Valid single-page PDF so View / Download open a real document. */
-function demoPdf(title: string, lines: string[]): Buffer {
-  const esc = (s: string): string => s.replace(/[^\x20-\x7e]/g, '-').replace(/[\\()]/g, (m) => `\\${m}`);
-  const content = [
-    'BT', '/F1 16 Tf', '50 790 Td', `(${esc(title)}) Tj`, '/F1 11 Tf',
-    ...lines.flatMap((l) => ['0 -22 Td', `(${esc(l)}) Tj`]),
-    '0 -40 Td', '(DEMO DOCUMENT - sample data for the BUIDCO Pre-Tender Dashboard.) Tj', 'ET',
-  ].join('\n');
-  const objs = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
-    `<< /Length ${Buffer.byteLength(content, 'latin1')} >>\nstream\n${content}\nendstream`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-  ];
-  let out = '%PDF-1.4\n';
-  const offsets: number[] = [];
-  objs.forEach((o, i) => {
-    offsets.push(Buffer.byteLength(out, 'latin1'));
-    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
-  });
-  const xref = Buffer.byteLength(out, 'latin1');
-  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(out, 'latin1');
-}
 
 /* ------------------------------------------------------------------ */
 /* Remove                                                              */
@@ -535,12 +510,14 @@ async function main(): Promise<void> {
 
           for (const d of boqDocs) {
             const fileName = `${ref.name.replace(/[^A-Za-z0-9]+/g, '_')}_BOQ_v${d.version}.pdf`;
-            const pdf = demoPdf(`Bill of Quantities (BOQ) - v${d.version}`, [
-              `Project: ${ref.name} (Demo)`,
-              `Division: ${ref.division}`,
-              `BOQ amount: Rs. ${boq} Cr`,
-              `TS number: ${values.tsNumber ?? '-'}`,
-            ]);
+            // demoPdf.ts: seedDemoEnvironment --restore-files rebuilds this exact file from the database.
+            const pdf = demoBoqPdf({
+              version: d.version,
+              projectName: `${ref.name}${DEMO_SUFFIX}`,
+              divisionName: ref.division,
+              boqAmountCr: boq,
+              tsNumber: values.tsNumber ?? null,
+            });
             const storageRef = await saveDocument(pdf);
             docRefs.push(storageRef);
             await tx.insert(preTenderDocument).values({

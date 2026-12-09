@@ -3,6 +3,7 @@ import { useGetLookupsQuery } from '../../app/api/lookupsApi';
 import { useGetDelayStatusQuery } from '../../app/api/kpisApi';
 import { useGetProjectQuery, useListProjectsQuery } from '../../app/api/projectsApi';
 import { useGetFundsUcByProjectQuery } from '../../app/api/fundsUcApi';
+import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
 import { OmAlertCell } from '../projects/OmAlertCell';
@@ -562,11 +563,26 @@ export function MdSchemeSummaryModal({ open, onClose }: Props): JSX.Element | nu
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-5"
           style={{ background: 'linear-gradient(100deg,#1E3A5F 0%,#2563EB 100%)' }}
         >
-          <div className="min-w-0">
-            <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#93C5FD]">
-              📊 MD Portfolio Briefing
-            </p>
-            <h2 className="mt-0.5 text-[15px] font-bold text-white">Scheme Summary</h2>
+          <div className="flex min-w-0 items-center gap-3">
+            {/* Back (bhaveshTask.md) — one step at a time, in the same order
+                as Escape: an open picker, then a project's snapshot (back to
+                the KPIs), then out of the briefing to the page underneath. */}
+            <BackButton
+              tone="dark"
+              onClick={() => {
+                if (openPicker) setOpenPicker(null);
+                else if (activeProjectId) setActiveProjectId(null);
+                else onClose();
+              }}
+              title={activeProjectId ? 'Back to the portfolio KPIs' : 'Back to the previous page'}
+              testId="md-briefing-back"
+            />
+            <div className="min-w-0">
+              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#93C5FD]">
+                📊 MD Portfolio Briefing
+              </p>
+              <h2 className="mt-0.5 text-[15px] font-bold text-white">Scheme Summary</h2>
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Button

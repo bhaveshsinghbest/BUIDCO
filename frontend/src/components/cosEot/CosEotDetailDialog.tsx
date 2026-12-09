@@ -4,6 +4,7 @@ import { useUpdateCosEotMutation } from '../../app/api/cosEotApi';
 import { useAppSelector } from '../../app/hooks';
 import { selectCurrentUser } from '../../features/auth/authSlice';
 import { formatCurrencyCr, formatDate } from '../../lib/formatters';
+import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/button';
 import type { CosCategory, CosEotRecord, CosEotUpsertPayload } from '../../types/api';
 
@@ -169,6 +170,17 @@ export function CosEotDetailDialog({ record, onClose }: Props): JSX.Element {
 
       <div className="relative flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xl">
         <header className="flex items-start gap-3 border-b border-[#F3F4F6] px-4 py-3 sm:px-5">
+          {/* Back (bhaveshTask.md): out of edit mode first, as Esc does,
+              then back to the CoS / EoT register underneath. */}
+          <BackButton
+            onClick={() => {
+              if (busy) return;
+              if (editing) handleCancel();
+              else onClose();
+            }}
+            title={editing ? 'Back to the record without saving' : 'Back to the CoS / EoT register'}
+            testId="cos-back"
+          />
           <div className="min-w-0 flex-1">
             <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#6B7280]">
               CoS / EoT Record

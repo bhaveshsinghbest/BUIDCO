@@ -7,6 +7,7 @@ import { useListMgmtActionsForProjectQuery } from '../../app/api/mgmtActionsApi'
 import { useGetFundsUcByProjectQuery } from '../../app/api/fundsUcApi';
 import { useGetPreTenderHistoryQuery } from '../../app/api/preTenderApi';
 import { PreTenderHistoryContent } from '../preTender/PreTenderHistoryContent';
+import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
 import { costOverrunAmountCr } from '../../lib/projectCost';
@@ -247,10 +248,17 @@ interface Props {
    * Other callers leave it off and see the profile unchanged.
    */
   showPreTenderHistory?: boolean;
+  /**
+   * Where the header's Back button returns once nothing inside the profile is
+   * left to step back from. Defaults to `onClose` — back to the listing the
+   * profile was opened over, which stays exactly as it was. A caller that
+   * opened the profile from another dialog passes the way back to that one.
+   */
+  onBack?: (() => void) | undefined;
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
-export function ProjectProfileModal({ projectId, onClose, showPreTenderHistory = false }: Props): JSX.Element | null {
+export function ProjectProfileModal({ projectId, onClose, showPreTenderHistory = false, onBack }: Props): JSX.Element | null {
   const enabled = projectId !== null;
   const detail       = useGetProjectQuery(projectId ?? '', { skip: !enabled });
   const [view, setView] = useState<'profile' | 'preTender'>('profile');
@@ -314,6 +322,24 @@ export function ProjectProfileModal({ projectId, onClose, showPreTenderHistory =
   }, [showSettings]);
 
   if (!enabled) return null;
+
+  // Back (bhaveshTask.md) steps back one level at a time: out of the field
+  // customiser, then from the Pre-Tender History tab to the profile, then
+  // out of the dialog to the screen underneath — never further, so a profile
+  // opened inside the Tender or Pre-Tender Dashboard returns to the
+  // dashboard rather than closing it.
+  const handleBack = (): void => {
+    if (showSettings) {
+      setShowSettings(false);
+      setFieldSearch('');
+      return;
+    }
+    if (view === 'preTender') {
+      setView('profile');
+      return;
+    }
+    (onBack ?? onClose)();
+  };
 
   const project = detail.data;
 
@@ -538,16 +564,19 @@ export function ProjectProfileModal({ projectId, onClose, showPreTenderHistory =
           className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-t-xl px-3 py-3 sm:px-5 sm:py-3.5"
           style={{ background: 'linear-gradient(100deg,#1E3A5F 0%,#2563EB 100%)' }}
         >
-          <div className="min-w-0">
-            <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#93C5FD]">
-              🪪 Project Profile
-            </p>
-            <h2 className="mt-0.5 max-w-xl truncate text-[15px] font-bold text-white">
-              {project?.projectName ?? (detail.isLoading ? '…' : '—')}
-            </h2>
+          <div className="flex min-w-0 items-center gap-3">
+            <BackButton tone="dark" onClick={handleBack} title="Back to the previous screen" testId="profile-back" />
+            <div className="min-w-0">
+              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#93C5FD]">
+                🪪 Project Profile
+              </p>
+              <h2 className="mt-0.5 max-w-xl truncate text-[15px] font-bold text-white">
+                {project?.projectName ?? (detail.isLoading ? '…' : '—')}
+              </h2>
+            </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               title="Customise which fields appear on this profile"

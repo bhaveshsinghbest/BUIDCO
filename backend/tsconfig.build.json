@@ -8,20 +8,18 @@
   //   pull in dev-only packages such as exceljs.
   // - The demo/dummy-data seeders (finding S-20) write fictitious records and
   //   demo accounts. Leaving them out means they do not exist on a production
-  //   server. seedAdmin (first-MD bootstrap) and migrate stay in the build.
+  //   server. Every src/db/seed*.ts and src/db/demo*.ts is excluded by
+  //   pattern, so a new seeder cannot slip into the build by being missed
+  //   from a list; seedAdmin (first-MD bootstrap) is the one seed file the
+  //   server needs and is listed under "files", which "exclude" does not
+  //   affect. migrate stays in the build through "include".
+  "files": ["src/db/seedAdmin.ts"],
   "exclude": [
     "node_modules",
     "dist",
     "src/**/*.test.ts",
     "src/scripts",
-    "src/db/seedGuard.ts",
-    "src/db/seedProjects.ts",
-    "src/db/seedDemoRoles.ts",
-    "src/db/seedDummy*.ts",
-    "src/db/seedMoreDummyProjects.ts",
-    "src/db/seedHindiDemoProjects.ts",
-    "src/db/seedDelayCategoryProjects.ts",
-    "src/db/seedAdvanceToAgreement.ts",
-    "src/db/seedFullFieldCompletion.ts"
+    "src/db/seed*.ts",
+    "src/db/demo*.ts"
   ]
 }

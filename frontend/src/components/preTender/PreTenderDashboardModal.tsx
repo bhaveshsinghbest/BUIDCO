@@ -11,6 +11,7 @@ import {
   useUploadPreTenderBoqMutation,
 } from '../../app/api/preTenderApi';
 import { useAppSelector } from '../../app/hooks';
+import { useSectionHistory } from '../../hooks/useSectionHistory';
 import { selectCurrentUser } from '../../features/auth/authSlice';
 import {
   LAST_STAGE,
@@ -34,6 +35,7 @@ import { PreTenderHistoryContent, documentHref } from './PreTenderHistoryContent
 import { nameFromColumn } from '../../lib/a11y';
 import { ariaSortOf, nextSortState, sortRows, type SortState, type SortValue } from '../../lib/tableSort';
 import { SortableHeading } from '../ui/SortableHeading';
+import { BackButton } from '../ui/BackButton';
 import './preTenderDashboard.css';
 
 /**
@@ -86,6 +88,10 @@ export function PreTenderDashboardModal({ open, onClose }: Props): JSX.Element |
   const [uploadBoq] = useUploadPreTenderBoqMutation();
 
   const [tab, setTab] = useState<'dashboard' | 'stages'>('dashboard');
+  // The Dashboard tab's stage card ('ALL' = Cumulative Pending). Held here,
+  // not in DashboardTab, so Back can return to it; reset whenever the
+  // Dashboard tab is left or the panel closes, as when it was local state.
+  const [card, setCard] = useState<PreTenderStageKey | 'ALL'>('ALL');
   const [stagesTabStage, setStagesTabStage] = useState<PreTenderStageKey>(PRE_TENDER_STAGES[0]!.key);
   const [toast, setToast] = useState<Toast | null>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
@@ -101,9 +107,26 @@ export function PreTenderDashboardModal({ open, onClose }: Props): JSX.Element |
       ? lookups.data?.divisions.find((d) => d.divisionId === user.divisionId)?.divisionName ?? null
       : null;
 
+  // Back (bhaveshTask.md) walks back through the sections visited in this
+  // panel — tab, stage card, the stage shown under Project Stages — and only
+  // then closes it, returning to the page underneath.
+  const sections = useSectionHistory(
+    { tab, card, stagesTabStage },
+    (s) => {
+      setTab(s.tab);
+      setCard(s.card);
+      setStagesTabStage(s.stagesTabStage);
+    },
+    { active: open, register: false },
+  );
+  const goBack = (): void => {
+    if (!sections.back()) onClose();
+  };
+
   useEffect(() => {
     if (!open) {
       setTab('dashboard');
+      setCard('ALL');
       setDialog(null);
       setHistoryFor(null);
       setShowCreate(false);
@@ -203,11 +226,14 @@ export function PreTenderDashboardModal({ open, onClose }: Props): JSX.Element |
     >
       <div className="ptd docked">
         <header className="ptd-band">
-          <div>
-            <div className="ptd-eyebrow">
-              <span aria-hidden>📋</span> Pre-Tender Workflow
+          <div className="flex min-w-0 items-center gap-3">
+            <BackButton tone="dark" onClick={goBack} title="Back to the previous section or page" testId="pre-tender-back" />
+            <div className="min-w-0">
+              <div className="ptd-eyebrow">
+                <span aria-hidden>📋</span> Pre-Tender Workflow
+              </div>
+              <h2 className="ptd-title">Pre-Tender Dashboard</h2>
             </div>
-            <h2 className="ptd-title">Pre-Tender Dashboard</h2>
           </div>
           <div className="ptd-band-actions">
             {canCreate && canUpdate ? (
@@ -227,7 +253,17 @@ export function PreTenderDashboardModal({ open, onClose }: Props): JSX.Element |
             ['dashboard', 'Dashboard'],
             ['stages', 'Project Stages'],
           ] as const).map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={`ptd-tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={tab === k}
+              className={`ptd-tab ${tab === k ? 'on' : ''}`}
+              onClick={() => {
+                setTab(k);
+                if (k !== 'dashboard') setCard('ALL');
+              }}
+            >
               {l}
             </button>
           ))}
@@ -246,6 +282,8 @@ export function PreTenderDashboardModal({ open, onClose }: Props): JSX.Element |
             <div className="ptd-empty">Loading projects…</div>
           ) : tab === 'dashboard' ? (
             <DashboardTab
+              card={card}
+              setCard={setCard}
               projects={projects}
               lockedDivision={lockedDivision}
               canUpdate={canUpdate}
@@ -382,6 +420,8 @@ function uniq(values: Array<string | null | undefined>): string[] {
 }
 
 function DashboardTab({
+  card,
+  setCard,
   projects,
   lockedDivision,
   canUpdate,
@@ -389,6 +429,8 @@ function DashboardTab({
   onSaveRemarks,
   onHistory,
 }: {
+  card: PreTenderStageKey | 'ALL';
+  setCard: (card: PreTenderStageKey | 'ALL') => void;
   projects: PreTenderProject[];
   lockedDivision: string | null;
   canUpdate: boolean;
@@ -396,7 +438,6 @@ function DashboardTab({
   onSaveRemarks: (id: string, v: string) => Promise<void>;
   onHistory: (id: string) => void;
 }): JSX.Element {
-  const [card, setCard] = useState<PreTenderStageKey | 'ALL'>('ALL');
   const [top, setTop] = useState({ ...EMPTY_TOP, division: lockedDivision ?? '' });
   const [col, setCol] = useState(EMPTY_COL);
   // null = no column sort chosen → DEFAULT_SORT order.
@@ -1336,7 +1377,10 @@ function HistoryDrawer({ projectId, onClose }: { projectId: string; onClose: () 
     <div className="ptd-overlay right" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <aside className="ptd-drawer" role="dialog" aria-label={`History of ${q.data?.projectName ?? 'project'}`}>
         <div className="ptd-modal-head">
-          <h3>Stage History</h3>
+          <div className="flex min-w-0 items-center gap-3">
+            <BackButton onClick={onClose} title="Back to the Pre-Tender Dashboard" testId="history-back" />
+            <h3>Stage History</h3>
+          </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             ✕
           </button>

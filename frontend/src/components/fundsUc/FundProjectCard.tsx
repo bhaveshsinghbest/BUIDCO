@@ -7,6 +7,7 @@
 import { useEffect, useRef } from 'react';
 import { cr, fmtD, FUND_COLORS, sharePercentsOf, type FundRow } from '../../lib/fundsUc';
 import type { FundingSource } from '../../types/api';
+import { BackButton } from '../ui/BackButton';
 import { StageBar, StageLegend, UcStatusPill } from './fundsUi';
 
 function Figure({ label, value, color, note }: { label: string; value: number; color?: string; note?: string | undefined }): JSX.Element {
@@ -70,15 +71,19 @@ export function FundProjectCard({
           className="flex items-start justify-between gap-3 px-4 py-3 text-white sm:px-5"
           style={{ background: 'linear-gradient(100deg, #1E3A5F 0%, #2563EB 100%)' }}
         >
-          <div className="min-w-0">
-            <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#93C5FD]">Fund position</p>
-            <h3 id="fund-project-card-title" className="text-[15px] font-extrabold leading-snug">
-              {p.projectName}
-            </h3>
-            <p className="text-[11.5px] text-[#DBEAFE]">
-              {scheme}
-              {p.fundSanctionAgency ? ` · ${String(p.fundSanctionAgency)}` : ''}
-            </p>
+          <div className="flex min-w-0 items-start gap-3">
+            {/* Back (bhaveshTask.md) — to the Funds table the card was opened from. */}
+            <BackButton tone="dark" onClick={onClose} title="Back to the Funds tracker" testId="fund-card-back" />
+            <div className="min-w-0">
+              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#93C5FD]">Fund position</p>
+              <h3 id="fund-project-card-title" className="text-[15px] font-extrabold leading-snug">
+                {p.projectName}
+              </h3>
+              <p className="text-[11.5px] text-[#DBEAFE]">
+                {scheme}
+                {p.fundSanctionAgency ? ` · ${String(p.fundSanctionAgency)}` : ''}
+              </p>
+            </div>
           </div>
           <button
             ref={closeRef}

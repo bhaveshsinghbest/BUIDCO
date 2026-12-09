@@ -43,7 +43,8 @@
     "db:backfill-divisions": "tsx --env-file=config/development.env src/scripts/backfillDivisions.ts",
     "gen:input-template": "tsx --env-file=config/development.env src/scripts/generateInputSheetTemplate.ts",
     "db:seed-hindi-demo": "tsx --env-file=config/development.env src/db/seedHindiDemoProjects.ts",
-    "db:seed-dashboard-demo": "tsx --env-file=config/development.env src/db/seedDashboardDemoData.ts"
+    "db:seed-dashboard-demo": "tsx --env-file=config/development.env src/db/seedDashboardDemoData.ts",
+    "db:seed-demo-environment": "tsx --env-file=config/development.env src/db/seedDemoEnvironment.ts"
   },
   "dependencies": {
     "@indic-transliteration/sanscript": "^1.3.1",

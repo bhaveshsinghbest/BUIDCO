@@ -7,6 +7,7 @@ import { DrillTable } from '../components/summary/DrillTable';
 import { SummaryCard } from '../components/summary/SummaryCard';
 import { Card, CardContent } from '../components/ui/card';
 import { Skeleton } from '../components/ui/skeleton';
+import { useSectionHistory } from '../hooks/useSectionHistory';
 import { cn } from '../lib/utils';
 import { formatPercent } from '../lib/formatters';
 
@@ -57,6 +58,18 @@ export function DivisionsPage(): JSX.Element {
   const [activeMetric, setActiveMetric] = useState<MetricKey | null>(null);
   /** The division box whose project table is open beneath it (bhaveshTask.md §5). */
   const [selectedDivisionId, setSelectedDivisionId] = useState<number | null>(null);
+
+  // Back steps out of what was opened here — a division's projects, a status
+  // list, the region in focus — before leaving the page. Sort and search are
+  // filters of the same grid, not places, so they are not part of it.
+  useSectionHistory(
+    { regionFilter, activeMetric, selectedDivisionId },
+    (s) => {
+      setRegionFilter(s.regionFilter);
+      setActiveMetric(s.activeMetric);
+      setSelectedDivisionId(s.selectedDivisionId);
+    },
+  );
 
   const items = useMemo(() => summary.data?.items ?? [], [summary.data?.items]);
 

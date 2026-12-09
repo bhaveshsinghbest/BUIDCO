@@ -9,6 +9,7 @@ import {
 import { useAppSelector } from '../../app/hooks';
 import { selectCurrentUser } from '../../features/auth/authSlice';
 import { useClickOutside } from '../../hooks/useClickOutside';
+import { useSectionHistory } from '../../hooks/useSectionHistory';
 import { useTableSort } from '../../hooks/useTableSort';
 import {
   bucketByTenderSubStage,
@@ -27,6 +28,7 @@ import { delayDaysOf, matchesDelayWindow, type DelayWindowKey } from '../../lib/
 import { ariaSortOf, sortRows, type SortValue } from '../../lib/tableSort';
 import { DelayFilterDropdown } from '../ui/DelayFilterDropdown';
 import { SortableHeading } from '../ui/SortableHeading';
+import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/button';
 import { ColumnFilterText, ColumnFilterSelect, textMatches, selectMatches } from '../ui/ColumnFilter';
 import { ProjectProfileModal } from '../projects/ProjectProfileModal';
@@ -73,6 +75,23 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
   const [openProjectId, setOpenProjectId] = useState<string | null>(null);
   const [archiveRequest, setArchiveRequest] = useState<ArchiveRequest | null>(null);
   const [archiveError, setArchiveError] = useState<string | null>(null);
+
+  // Back (bhaveshTask.md) walks back through the sections visited in this
+  // panel — tabs, the stage card whose projects are listed, the sub-stage
+  // shown under Project Stages — and only then closes it, returning to the
+  // page underneath. Emptied whenever the panel closes.
+  const sections = useSectionHistory(
+    { tab, selectedStage, stagesActive },
+    (s) => {
+      setTab(s.tab);
+      setSelectedStage(s.selectedStage);
+      setStagesActive(s.stagesActive);
+    },
+    { active: open, register: false },
+  );
+  const goBack = (): void => {
+    if (!sections.back()) onClose();
+  };
 
   const lookupsQuery = useGetLookupsQuery(undefined, { skip: !open });
   // `tender` scope: every Tender-stage project that is not archived —
@@ -123,13 +142,22 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent): void => {
-      // While the Archive / Re-tender confirmation is up, Escape belongs to
-      // it (it cancels the dialog) — it must not also close the dashboard.
-      if (e.key === 'Escape' && !archiveRequest) onClose();
+      if (e.key !== 'Escape') return;
+      // While the Archive / Re-tender confirmation or a project's profile is
+      // up, Escape belongs to it (each closes itself) — it must not also
+      // close the dashboard underneath (bhaveshTask.md: going back from a
+      // project's details must not close the whole module).
+      if (archiveRequest || openProjectId) return;
+      // The remarks dialog has no Escape of its own: close just that.
+      if (remarksProject) {
+        setRemarksProject(null);
+        return;
+      }
+      onClose();
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [open, onClose, archiveRequest]);
+  }, [open, onClose, archiveRequest, openProjectId, remarksProject]);
 
   useEffect(() => {
     if (!open) return;
@@ -302,11 +330,14 @@ export function TenderDashboardModal({ open, onClose }: Props): JSX.Element | nu
         className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-5 sm:py-3.5"
         style={{ background: 'linear-gradient(100deg,#1E3A5F 0%,#2563EB 100%)' }}
       >
-        <div className="min-w-0">
-          <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#93C5FD]">
-            ⚖ Tender Workflow
-          </p>
-          <h2 className="mt-0.5 text-[15px] font-bold text-white">Tender Dashboard</h2>
+        <div className="flex min-w-0 items-center gap-3">
+          <BackButton tone="dark" onClick={goBack} title="Back to the previous section or page" testId="tender-back" />
+          <div className="min-w-0">
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#93C5FD]">
+              ⚖ Tender Workflow
+            </p>
+            <h2 className="mt-0.5 text-[15px] font-bold text-white">Tender Dashboard</h2>
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <span className="rounded-full border border-white/30 bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-white">
