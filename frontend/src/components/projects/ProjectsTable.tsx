@@ -670,9 +670,11 @@ interface ProjectsTableProps {
   isFetching?: boolean;
   /** Fetches every project matching the current filters (not just this page), for export. */
   fetchAllRows: () => Promise<ProjectListItem[]>;
+  /** Rows on earlier pages, so S.No. continues across pages (page 2 of 50 starts at 51). */
+  startIndex?: number;
 }
 
-export function ProjectsTable({ rows, lookups, isFetching, fetchAllRows }: ProjectsTableProps): JSX.Element {
+export function ProjectsTable({ rows, lookups, isFetching, fetchAllRows, startIndex = 0 }: ProjectsTableProps): JSX.Element {
   const navigate = useNavigate();
   const currentUser = useAppSelector(selectCurrentUser);
   const isMd = currentUser?.role === 'MD';
@@ -837,7 +839,7 @@ export function ProjectsTable({ rows, lookups, isFetching, fetchAllRows }: Proje
           {exportError ? <span className="ml-2 normal-case text-[#B91C1C]">{exportError}</span> : null}
           {deleteError ? <span className="ml-2 normal-case text-[#B91C1C]">{deleteError}</span> : null}
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Task 9 — same control and same delay maths as the Tender
               Dashboard drill-in, so both agree on what "late" means. */}
           <DelayFilterDropdown value={delayWindow} onChange={setDelayWindow} />
@@ -1039,7 +1041,7 @@ export function ProjectsTable({ rows, lookups, isFetching, fetchAllRows }: Proje
                             : 'text-left',
                       )}
                     >
-                      {c.render(row, i, ctx)}
+                      {c.render(row, startIndex + i, ctx)}
                     </td>
                   ))}
                   {isMd ? (

@@ -8,6 +8,8 @@ import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../lib/utils';
 import type { AuditAction, AuditChange } from '../types/api';
 
+const AUDIT_PAGE_SIZE = 25;
+
 const ACTION_FILTERS: Array<AuditAction | 'All'> = ['All', 'Created', 'Updated', 'Deleted'];
 
 const ACTION_STYLES: Record<AuditAction, string> = {
@@ -26,7 +28,7 @@ export function AuditTrailPage(): JSX.Element {
   const cursor = cursorStack[cursorStack.length - 1];
 
   const query = useListAuditQuery({
-    limit: 25,
+    limit: AUDIT_PAGE_SIZE,
     ...(cursor ? { cursor } : {}),
     ...(actionFilter !== 'All' ? { action: actionFilter } : {}),
     ...(userFilter ? { userId: Number(userFilter) } : {}),
@@ -115,8 +117,12 @@ export function AuditTrailPage(): JSX.Element {
         </select>
         <input
           value={projectIdFilter}
-          onChange={(e) => setProjectIdFilter(e.target.value)}
-          onBlur={goFirst}
+          onChange={(e) => {
+            setProjectIdFilter(e.target.value);
+            // The query follows every keystroke, so the cursor must reset with it —
+            // a cursor from the old filter would skip rows under the new one.
+            goFirst();
+          }}
           aria-label="Filter by project ID"
           placeholder="Project ID (UUID)…"
           className="h-8 w-64 rounded border border-[#D1D5DB] px-3 text-[12.5px]"
@@ -237,7 +243,10 @@ export function AuditTrailPage(): JSX.Element {
               Next →
             </Button>
             <span className="ml-2 tabular-nums">
-              Page {cursorStack.length} · {items.length} shown
+              Page {cursorStack.length}
+              {items.length > 0
+                ? ` · rows ${(cursorStack.length - 1) * AUDIT_PAGE_SIZE + 1}–${(cursorStack.length - 1) * AUDIT_PAGE_SIZE + items.length}`
+                : ' · no rows'}
               {query.isFetching ? ' · loading…' : ''}
             </span>
           </div>

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useGetMgmtActionSummaryQuery } from '../app/api/kpisApi';
 import { useCreateMgmtActionMutation } from '../app/api/mgmtActionsApi';
-import { useListProjectsQuery } from '../app/api/projectsApi';
+import { useListAllProjectsQuery } from '../app/api/projectsApi';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
 import { Skeleton } from '../components/ui/skeleton';
@@ -432,7 +432,7 @@ export function MgmtActionsPage(): JSX.Element {
  * to first.
  */
 function AddMgmtActionDialog({ onClose }: { onClose: () => void }): JSX.Element {
-  const projectsQuery = useListProjectsQuery({ limit: 100 });
+  const projectsQuery = useListAllProjectsQuery();
   const [createAction, createState] = useCreateMgmtActionMutation();
 
   const [projectId, setProjectId] = useState('');

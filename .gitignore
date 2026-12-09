@@ -31,3 +31,8 @@ audit-prep/
 # OS / editor noise.
 Thumbs.db
 .DS_Store
+
+# QA working folder: reports and evidence contain security findings and must
+# not go to the (public) repository. Plans and scripts under qa/ are tracked.
+qa/reports/
+qa/evidence/

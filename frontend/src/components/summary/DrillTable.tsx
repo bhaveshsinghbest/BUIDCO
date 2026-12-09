@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useListProjectsQuery } from '../../app/api/projectsApi';
+import { useListAllProjectsQuery } from '../../app/api/projectsApi';
 import { ColumnFilterControl } from '../ui/ColumnFilter';
 import { ColumnsButton, ExportButton, useColumnVisibility, type ToolbarColumn } from '../ui/TableToolbar';
 import { useTableExport, type ExportColumn, type ExportFormat } from '../../lib/tableExport';
@@ -155,14 +155,13 @@ export function DrillTable({
   onClose,
 }: Props): JSX.Element {
   const args = {
-    limit: 100,
     ...(schemeId ? { schemeId } : {}),
     ...(sectorId ? { sectorId } : {}),
     ...(divisionId ? { divisionId } : {}),
     ...(regionId ? { regionId } : {}),
     ...(status ? { status } : {}),
   };
-  const { data, isLoading } = useListProjectsQuery(args);
+  const { data, isLoading } = useListAllProjectsQuery(args);
   const items = useMemo(() => data?.items ?? [], [data?.items]);
   const [modalProjectId, setModalProjectId] = useState<string | null>(null);
 
@@ -209,7 +208,7 @@ export function DrillTable({
             {labelOfContext}
             <span className="ml-2 text-[12px] font-normal text-[#6B7280]">
               — {filteredItems.length} of {items.length} project{items.length !== 1 ? 's' : ''}
-              {data?.nextCursor ? ' (showing first page)' : ''} · click any row to open profile
+              · click any row to open profile
             </span>
             {exportError ? <span className="ml-2 text-[12px] font-normal text-[#B91C1C]">{exportError}</span> : null}
           </div>

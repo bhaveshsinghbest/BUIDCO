@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useGetLookupsQuery } from '../../app/api/lookupsApi';
-import { useListProjectsQuery } from '../../app/api/projectsApi';
+import { useListAllProjectsQuery } from '../../app/api/projectsApi';
 import { Button } from '../ui/button';
 import { FormField } from '../input-sheet/FormField';
 import type { MomStatus, MoM, MoMUpsertPayload } from '../../types/api';
@@ -27,7 +27,7 @@ export function MoMForm({ initial, onCancel, onSubmit, busy }: Props): JSX.Eleme
   const [remarks, setRemarks] = useState(initial?.remarks ?? '');
   const [error, setError] = useState<string | null>(null);
 
-  const projectsQ = useListProjectsQuery({ limit: 100 });
+  const projectsQ = useListAllProjectsQuery();
   useGetLookupsQuery();
 
   const submit = async (): Promise<void> => {

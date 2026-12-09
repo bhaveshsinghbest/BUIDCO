@@ -977,11 +977,15 @@ export interface AuditItem {
 export interface CursorPage<T> {
   items: T[];
   nextCursor: string | null;
+  /** Rows matching the filters across all pages. Sent by the project list; absent elsewhere. */
+  total?: number;
 }
 
 export interface OffsetPage<T> {
   items: T[];
   nextOffset: number | null;
+  /** Rows across all pages (CoS/EoT register). */
+  total?: number;
 }
 
 export interface ItemsResponse<T> {

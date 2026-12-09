@@ -1,3 +1,4 @@
+import type { FetchBaseQueryError } from '@reduxjs/toolkit/query/react';
 import { api } from '../api';
 import type {
   CursorPage,
@@ -8,6 +9,9 @@ import type {
   MoMDetail,
   MoMUpsertPayload,
 } from '../../types/api';
+
+/** Caps the cursor walk in listAllMom (100 meetings a page). */
+const MOM_LIST_MAX_PAGES = 50;
 
 export interface ListMomQuery {
   limit?: number;
@@ -26,6 +30,32 @@ export const momApi = api.injectEndpoints({
               { type: 'Mom' as const, id: 'LIST' },
             ]
           : [{ type: 'Mom' as const, id: 'LIST' }],
+    }),
+    /**
+     * Every meeting, across all pages. The list page asked for one page of 50
+     * and stopped, so the 51st meeting onward never appeared on screen.
+     */
+    listAllMom: build.query<ItemsResponse<MoM>, Pick<ListMomQuery, 'projectId'> | void>({
+      async queryFn(arg, _api, _extra, baseQuery) {
+        const items: MoM[] = [];
+        let cursor: string | null = null;
+        for (let page = 0; page < MOM_LIST_MAX_PAGES; page++) {
+          const res = await baseQuery({
+            url: 'mom',
+            params: { ...(arg ?? {}), limit: 100, ...(cursor ? { cursor } : {}) },
+          });
+          if (res.error) return { error: res.error as FetchBaseQueryError };
+          const data = res.data as CursorPage<MoM>;
+          items.push(...data.items);
+          cursor = data.nextCursor;
+          if (!cursor) break;
+        }
+        return { data: { items } };
+      },
+      providesTags: (result) => [
+        ...(result?.items ?? []).map((m) => ({ type: 'Mom', id: m.momId }) as const),
+        { type: 'Mom' as const, id: 'LIST' },
+      ],
     }),
     getMom: build.query<MoMDetail, number>({
       query: (momId) => `mom/${momId}`,
@@ -98,6 +128,7 @@ export const momApi = api.injectEndpoints({
 
 export const {
   useListMomQuery,
+  useListAllMomQuery,
   useGetMomQuery,
   useCreateMomMutation,
   useUpdateMomMutation,

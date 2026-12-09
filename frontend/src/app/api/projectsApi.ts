@@ -61,6 +61,9 @@ export interface UpdateProjectNitPayload {
 export interface ListProjectsQuery {
   limit?: number;
   cursor?: string;
+  /** Row offset — jumps straight to a page (First/Last/page number). Overrides `cursor`. */
+  offset?: number;
+  priority?: string;
   status?: string;
   /** Filters on the new project_stage_v2 column (Phase A §3.2). */
   projectStage?: string;
@@ -115,6 +118,40 @@ export const projectsApi = api.injectEndpoints({
       },
       providesTags: (result) => [
         ...(result ?? []).map((p) => ({ type: 'Project', id: p.projectId }) as const),
+        { type: 'ProjectList' as const, id: 'LIST' },
+      ],
+    }),
+
+    /**
+     * Every project matching a filter set, across all pages.
+     *
+     * Pickers and drill-down lists asked for `limit: 100` once and stopped, so
+     * with more than 100 projects the extras were silently missing from the
+     * dropdown. This walks the cursor to the end, exactly as the Tender
+     * Dashboard's list does.
+     */
+    listAllProjects: build.query<
+      ItemsResponse<ProjectListItem>,
+      Omit<ListProjectsQuery, 'limit' | 'cursor' | 'offset'> | void
+    >({
+      async queryFn(arg, _api, _extra, baseQuery) {
+        const items: ProjectListItem[] = [];
+        let cursor: string | null = null;
+        for (let page = 0; page < TENDER_LIST_MAX_PAGES; page++) {
+          const res = await baseQuery({
+            url: 'projects',
+            params: { ...(arg ?? {}), limit: 100, ...(cursor ? { cursor } : {}) },
+          });
+          if (res.error) return { error: res.error as FetchBaseQueryError };
+          const data = res.data as CursorPage<ProjectListItem>;
+          items.push(...data.items);
+          cursor = data.nextCursor;
+          if (!cursor) break;
+        }
+        return { data: { items } };
+      },
+      providesTags: (result) => [
+        ...(result?.items ?? []).map((p) => ({ type: 'Project', id: p.projectId }) as const),
         { type: 'ProjectList' as const, id: 'LIST' },
       ],
     }),
@@ -245,6 +282,7 @@ export const {
   useListProjectsQuery,
   useLazyListProjectsQuery,
   useListTenderProjectsQuery,
+  useListAllProjectsQuery,
   useArchiveTenderMutation,
   useGetProjectQuery,
   useCreateProjectMutation,

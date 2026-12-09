@@ -1030,6 +1030,21 @@ export interface CosEotRecord {
   revisedDate: string | null;
 }
 
+/** Total CoS/EoT records visible to the caller — drives the pager's "of N" and Last button. */
+export async function countCosEotRecords(divisionId: number | null = null): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(vCosEotRecords)
+    .where(
+      divisionId === null
+        ? undefined
+        : sql`${vCosEotRecords.projectId} IN (
+          SELECT project_id FROM project WHERE division_id = ${divisionId}
+        )`,
+    );
+  return row?.n ?? 0;
+}
+
 export async function listCosEotRecords(
   limit: number,
   offset: number,

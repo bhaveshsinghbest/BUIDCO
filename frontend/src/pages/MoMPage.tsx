@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react';
 import {
   useCreateMomMutation,
   useDeleteMomMutation,
-  useListMomQuery,
+  useListAllMomQuery,
   useUpdateMomMutation,
 } from '../app/api/momApi';
-import { useListProjectsQuery } from '../app/api/projectsApi';
+import { useListAllProjectsQuery } from '../app/api/projectsApi';
 import { RoleGate } from '../components/auth/RoleGate';
 import { ActionPointList } from '../components/mom/ActionPointList';
 import { MoMForm } from '../components/mom/MoMForm';
@@ -26,8 +26,8 @@ const STATUS_FILTERS: Array<MomStatus | 'All'> = [
 ];
 
 export function MoMPage(): JSX.Element {
-  const listQ = useListMomQuery({ limit: 50 });
-  const projectsQ = useListProjectsQuery({ limit: 100 });
+  const listQ = useListAllMomQuery();
+  const projectsQ = useListAllProjectsQuery();
   const [createMom, createState] = useCreateMomMutation();
   const [updateMom, updateState] = useUpdateMomMutation();
   const [deleteMom, deleteState] = useDeleteMomMutation();

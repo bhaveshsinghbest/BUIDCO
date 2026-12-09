@@ -37,6 +37,13 @@ export function createApp(): Express {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
     next();
   });
+  // API answers carry personal and financial data: never let a browser or a
+  // shared proxy keep them (QA-36). Set as a default only — the signed-link
+  // file routes set their own `private, max-age` header, which replaces this.
+  app.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.use(cors(corsOptions));
   app.options('*', cors(corsOptions));
 

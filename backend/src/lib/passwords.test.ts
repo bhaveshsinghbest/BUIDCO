@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { hashPassword, verifyPassword, verifyPasswordForUnknownUser } from './passwords.js';
 
-describe('passwords', () => {
+// bcrypt is deliberately slow; under a loaded full-suite run the default 5 s was exceeded (QA-37).
+describe('passwords', { timeout: 30_000 }, () => {
   it('hashes a password to a bcrypt string', async () => {
     const hash = await hashPassword('correct horse battery staple');
     expect(hash).toMatch(/^\$2[aby]?\$/);

@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useLazyListCosEotRecordsQuery, useListCosEotRecordsQuery } from '../app/api/kpisApi';
 import { useGetLookupsQuery } from '../app/api/lookupsApi';
-import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
+import { Pager } from '../components/ui/Pager';
 import { Skeleton } from '../components/ui/skeleton';
 import { ColumnFilterText, ColumnFilterSelect, textMatches, selectMatches, minMatches } from '../components/ui/ColumnFilter';
 import { ColumnsButton, ExportButton, useColumnVisibility, type ToolbarColumn } from '../components/ui/TableToolbar';
@@ -490,35 +490,16 @@ export function CosEotPage(): JSX.Element {
             </div>
           )}
 
-          <div className="flex items-center gap-2 border-t border-[#F3F4F6] bg-[#F9FAFB] px-4 py-2 text-[11.5px] text-[#6B7280]">
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => setOffset(0)}
-              disabled={offset === 0 || isFetching}
-            >
-              ⏮ First page
-            </Button>
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-              disabled={offset === 0 || isFetching}
-            >
-              ← Prev
-            </Button>
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => data?.nextOffset !== null && setOffset(data?.nextOffset ?? offset)}
-              disabled={data?.nextOffset === null || isFetching}
-            >
-              Next →
-            </Button>
-            <span className="ml-2 tabular-nums">
-              Offset {offset} · {data?.items.length ?? 0} shown
-              {isFetching ? ' · loading…' : ''}
-            </span>
+          <div className="border-t border-[#F3F4F6] bg-[#F9FAFB] px-4 py-2">
+            <Pager
+              page={Math.floor(offset / PAGE_SIZE)}
+              pageSize={PAGE_SIZE}
+              total={data?.total ?? 0}
+              shown={data?.items.length ?? 0}
+              busy={isFetching}
+              noun={data?.total === 1 ? 'record' : 'records'}
+              onPageChange={(p) => setOffset(p * PAGE_SIZE)}
+            />
           </div>
         </CardContent>
       </Card>

@@ -1,0 +1,72 @@
+{
+  "be-unit": {
+    "status": "Pass",
+    "summary": "Backend after the pagination work: lint exit 0, tsc exit 0, vitest 28 files / 351 tests passed; production build exit 0.",
+    "evidence": "qa/logs/2026-12-09-pagination-backend-vitest.log; -tsc.log; -lint.log"
+  },
+  "fe-unit": {
+    "status": "Pass",
+    "summary": "Frontend after the pagination work: eslint exit 0, tsc -p tsconfig.app.json exit 0, vitest 37 files / 280 tests passed (261 before + 19 new).",
+    "evidence": "qa/logs/2026-12-09-pagination-frontend-vitest.log; -tsc.log; -lint.log"
+  },
+  "e2e-login": {
+    "status": "Pass",
+    "summary": "login.spec.ts (13 tests, mocked API): Chromium 13/13, Firefox 13/13, WebKit 13/13, Edge 13/13. Only the sign-in page was run in the non-Chromium engines (config scope).",
+    "evidence": "qa/logs/2026-12-09-e2e-login-browsers.log"
+  },
+  "back-nav": {
+    "status": "Pass",
+    "summary": "Back-button browser regression on the production bundle: 72 checks (24+19+21+8), 0 failures — pages, sections, dialogs, Tender/Pre-Tender panels, panel reopen, Escape, mobile 390 px.",
+    "evidence": "qa/evidence/qa1..qa4.result.txt; qa/logs/2026-12-09-back-nav*.log; screenshots in qa/evidence"
+  },
+  "build": {
+    "status": "Pass",
+    "summary": "Backend tsc build exit 0; frontend vite build succeeded (20 s, only the existing chunk-size warning); lint and type-checks exit 0 on both.",
+    "evidence": "qa/logs/2026-12-09-backend-final.log; qa/logs/2026-12-09-frontend-build.log"
+  },
+  "migrations": {
+    "status": "Pass",
+    "summary": "All 25 migration files applied to an empty database in 1.8 s; second run skipped all (idempotent); fresh vs demo schema identical: 29 tables, 499 columns, 244 constraints, 87 indexes, 25 views, 53 functions, 0 column differences.",
+    "evidence": "qa/logs/2026-12-09-migrations-clean-install.log"
+  },
+  "backup": {
+    "status": "Pass",
+    "summary": "pg_dump -Fc of buidco_demo (321 KB, 516 ms), integrity check (319 TOC entries), restore into disposable DB (647 ms): 29 tables / 11,674 rows with 0 mismatches, row checksums equal for 6 key tables, constraints/indexes/views/triggers equal, API on the restored DB returned identical KPI + project data. Tiny synthetic dataset: timings are NOT production RTO. Scratch DBs dropped.",
+    "evidence": "qa/logs/2026-12-09-backup-restore.log"
+  },
+  "bundle": {
+    "status": "Pass",
+    "summary": "Production bundle: 0 source maps, 0 sourceMappingURL refs, no secret/connection-string patterns; JS 3.4 MB raw (~1.0 MB gzip), largest chunk 1.35 MB (index), exceljs 0.9 MB.",
+    "evidence": "qa/logs/2026-12-09-frontend-build.log (+ inspection output in report)"
+  },
+  "load": {
+    "status": "Pass",
+    "summary": "Dev (tsx) API on a shared Windows machine, read mix, 20 s each: 10 conns 37 rps p50 197 ms p99 1018 ms; 25: 49 rps p99 1554; 50: 81 rps p99 1616; 100: 62 rps p50 1613 p99 2778; 0 errors up to 100. First stage was cold (recovery run at 10 conns later: 103 rps, p50 64 ms). No agreed targets, so only the zero-error criterion is judged.",
+    "evidence": "qa/reports/load-qa-results.json; qa/logs/2026-12-09-load-qa.log"
+  },
+  "stress": {
+    "status": "Pass",
+    "summary": "200 conns: 100 rps, p99 3.5 s, 0 errors. 400 conns: 149 rps, p99 5.5 s, 186 connection errors (first failures). After the stress stages the server recovered to normal latency (10 conns: p50 64 ms, 0 non-2xx). API memory 140 MB -> 387 MB at peak.",
+    "evidence": "qa/reports/load-qa-results.json"
+  },
+  "soak": {
+    "status": "Pass",
+    "summary": "180 s at 25 connections: 92 rps, p99 1978 ms, 0 errors/timeouts, API RSS 404 -> 386 MB (no growth). This is a 3-minute run, NOT the multi-hour soak (SOAK-002 stays Not Run).",
+    "evidence": "qa/reports/load-qa-results.json"
+  },
+  "audit": {
+    "status": "Fail",
+    "summary": "npm audit: backend 2 critical / 9 high / 24 moderate; frontend 2 critical / 11 high / 20 moderate. Every fix is a major-version upgrade (open decision QA-10). Dev-only: vitest, vite, esbuild, tinypool. Runtime-relevant: drizzle-orm, nodemailer, uploadthing/effect, zod, react-router, exceljs/unzipper/uuid, pptxgenjs/image-size.",
+    "evidence": "qa/logs/2026-12-09-audit-*.json"
+  },
+  "axe-fix": {
+    "status": "Pass",
+    "summary": "axe-core 4.14.1 on 15 pages x 2 widths: rules aria-valid-attr-value and aria-progressbar-name no longer reported (before: 8 and 200 nodes). Remaining rules: color-contrast, label-content-name-mismatch, svg-img-alt, nested-interactive (QA-40..43, open).",
+    "evidence": "qa/reports/axe-violations.json"
+  },
+  "pag-unit": {
+    "status": "Pass",
+    "summary": "New: pagination.test.ts (5), Pager.test.tsx (5), ProjectsPage.pagination.test.tsx (9). The page test fails 5 of 9 if the S.No. fix is reverted (checked). Backends of the non-paginated tables apply no row limit (grep of services/lib).",
+    "evidence": "qa/logs/2026-12-09-pagination-frontend-vitest.log"
+  }
+}

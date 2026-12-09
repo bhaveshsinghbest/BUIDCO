@@ -176,11 +176,16 @@ const cosEotQuery = z.object({
 kpisRouter.get('/cos-eot-records', async (req, res, next) => {
   try {
     const { limit, offset } = cosEotQuery.parse(req.query);
-    const items = await kpi.listCosEotRecords(limit + 1, offset, sessionDivisionId(req));
+    const divisionId = sessionDivisionId(req);
+    const [items, total] = await Promise.all([
+      kpi.listCosEotRecords(limit + 1, offset, divisionId),
+      kpi.countCosEotRecords(divisionId),
+    ]);
     const hasMore = items.length > limit;
     res.json({
       items: hasMore ? items.slice(0, limit) : items,
       nextOffset: hasMore ? offset + limit : null,
+      total,
     });
   } catch (err) {
     next(err);

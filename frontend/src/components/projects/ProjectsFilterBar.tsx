@@ -190,7 +190,7 @@ export function ProjectsFilterBar({
             {typeof totalRows === 'number' ? (
               <>
                 {' '}
-                · <span className="font-semibold tabular-nums">{totalRows}</span> shown
+                · <span className="font-semibold tabular-nums">{totalRows}</span> matching
               </>
             ) : null}
           </span>

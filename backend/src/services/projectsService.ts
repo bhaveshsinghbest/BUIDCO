@@ -221,10 +221,18 @@ function relevanceExpr(expanded: ExpandedQuery) {
 export const listProjectsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(25),
   cursor: z.string().min(1).optional(),
+  /**
+   * Jump straight to a row offset (the pager's Last / page-number buttons).
+   * Takes precedence over `cursor`; the ordering is the same, so offset N is
+   * exactly the row a cursor walk would reach after N rows.
+   */
+  offset: z.coerce.number().int().min(0).optional(),
   status: z.string().min(1).optional(),
   /** Filters on the new project_stage_v2 column (Phase A §3.2). */
   projectStage: z.string().min(1).optional(),
   contractType: z.string().min(1).optional(),
+  /** Priority filter — applied in SQL so it holds across every page, not just the visible one. */
+  priority: z.string().min(1).max(6).optional(),
   divisionId: optionalDbId,
   regionId: optionalDbId,
   sectorId: optionalDbId,
@@ -260,7 +268,7 @@ export async function listProjects(
    * regardless of what's in `q` — PDs can't broaden scope via query params.
    */
   pdDivisionId: number | null = null,
-): Promise<{ items: ProjectListItem[]; nextCursor: string | null }> {
+): Promise<{ items: ProjectListItem[]; nextCursor: string | null; total: number }> {
   const filters = [] as ReturnType<typeof eq>[];
   if (q.scope === 'tender') {
     filters.push(eq(project.projectStageV2, 'Tender'), isNull(project.tenderArchivedAt));
@@ -273,6 +281,7 @@ export async function listProjects(
   // Phase A §3.2 — the UI's "Project Stage" filter targets the new column.
   if (q.projectStage) filters.push(eq(project.projectStageV2, q.projectStage));
   if (q.contractType) filters.push(eq(project.contractType, q.contractType));
+  if (q.priority) filters.push(eq(project.priority, q.priority));
   // Phase C2 — PDs are locked to their session's division; the JWT claim
   // supersedes any divisionId in the query string.
   if (pdDivisionId !== null) {
@@ -289,13 +298,20 @@ export async function listProjects(
   const searchText = q.search?.trim() ?? '';
   const isSearch = searchText !== '';
   let searchOffset = 0;
+  // Keyset predicate for a cursor page. Kept out of `filters` so the total
+  // count below covers the whole filtered set, not just rows after the cursor.
+  let keysetFilter: ReturnType<typeof keysetAfter> | undefined;
+  // An explicit offset (pager jump) bypasses the cursor in both modes.
+  const useOffset = q.offset !== undefined;
 
-  if (q.cursor) {
+  if (useOffset) {
+    searchOffset = q.offset ?? 0;
+  } else if (q.cursor) {
     if (isSearch) {
       searchOffset = decodeOffsetCursor(q.cursor);
     } else {
       const c = decodeCursor(q.cursor);
-      filters.push(keysetAfter(project.createdAt, project.projectId, c.createdAt, c.id));
+      keysetFilter = keysetAfter(project.createdAt, project.projectId, c.createdAt, c.id);
     }
   }
 
@@ -328,7 +344,7 @@ export async function listProjects(
    * the join, the filters or the ordering.
    */
   const runQuery = async (search: ReturnType<typeof searchPredicate> | undefined) => {
-    const whereClauses = [...filters, search, schemeJoin, regionClause].filter(
+    const whereClauses = [...filters, keysetFilter, search, schemeJoin, regionClause].filter(
       (c): c is NonNullable<typeof c> => c !== undefined,
     );
 
@@ -354,9 +370,22 @@ export async function listProjects(
       .where(whereClauses.length > 0 ? and(...whereClauses) : undefined)
       .orderBy(...orderBy)
       .limit(q.limit + 1)
-      .offset(isSearch ? searchOffset : 0);
+      .offset(isSearch || useOffset ? searchOffset : 0);
   };
 
+  /** Rows matching every filter and the search, ignoring the page position. */
+  const countMatching = async (search: ReturnType<typeof searchPredicate> | undefined) => {
+    const whereClauses = [...filters, search, schemeJoin, regionClause].filter(
+      (c): c is NonNullable<typeof c> => c !== undefined,
+    );
+    const [row] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(project)
+      .where(whereClauses.length > 0 ? and(...whereClauses) : undefined);
+    return row?.n ?? 0;
+  };
+
+  let activeSearch = searchClause;
   let rows = await runQuery(searchClause);
 
   // Translation fallback (Task 7) — last resort, and only on a miss.
@@ -382,6 +411,7 @@ export async function listProjects(
         ],
       });
       rows = await runQuery(widened);
+      activeSearch = widened;
     }
   }
 
@@ -420,7 +450,8 @@ export async function listProjects(
     }
   }
 
-  return { items, nextCursor };
+  const total = await countMatching(activeSearch);
+  return { items, nextCursor, total };
 }
 
 /* ============================================================

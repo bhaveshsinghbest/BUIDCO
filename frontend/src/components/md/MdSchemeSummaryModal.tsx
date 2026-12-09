@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGetLookupsQuery } from '../../app/api/lookupsApi';
 import { useGetDelayStatusQuery } from '../../app/api/kpisApi';
-import { useGetProjectQuery, useListProjectsQuery } from '../../app/api/projectsApi';
+import { useGetProjectQuery, useListAllProjectsQuery } from '../../app/api/projectsApi';
 import { useGetFundsUcByProjectQuery } from '../../app/api/fundsUcApi';
 import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/button';
@@ -236,19 +236,18 @@ export function MdSchemeSummaryModal({ open, onClose }: Props): JSX.Element | nu
   useClickOutside(mdExportMenuRef, showMdExportMenu, () => setShowMdExportMenu(false));
 
   // Project list — server-filtered by the 4 filter dropdowns. Fetches
-  // whenever the modal is open (no more "select a scheme first" gate). Limit
-  // caps at the backend max (100). If more matched, the aggregate KPIs on
-  // the left panel reflect this visible slice — noted on the KPI header.
-  const projectsQuery = useListProjectsQuery(
+  // whenever the modal is open (no more "select a scheme first" gate). Walks
+  // every page, so the KPIs on the left panel cover all matching projects
+  // (it used to stop at the first 100).
+  const projectsQuery = useListAllProjectsQuery(
     open
       ? {
-          limit: 100,
           ...(filterSchemeId   ? { schemeId:   filterSchemeId   } : {}),
           ...(filterSectorId   ? { sectorId:   filterSectorId   } : {}),
           ...(filterDivisionId ? { divisionId: filterDivisionId } : {}),
           ...(filterStatus     ? { status:     filterStatus     } : {}),
         }
-      : { limit: 1 },
+      : undefined,
     { skip: !open },
   );
 

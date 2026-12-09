@@ -47,7 +47,8 @@ function WhereCards({ t, onStage, active }: { t: FundTotals; onStage: (k: StageK
             onClick={() => onStage(k.key)}
             title="Click for breakup"
             aria-pressed={isActive}
-            aria-controls="fund-breakup-panel"
+            // The panel only exists while a card is selected; pointing at a missing id is invalid ARIA (QA-38).
+            aria-controls={active ? 'fund-breakup-panel' : undefined}
             data-stage={k.key}
             className="rounded-[10px] px-4 py-3.5 text-left transition-[box-shadow,transform] duration-150 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
             style={{

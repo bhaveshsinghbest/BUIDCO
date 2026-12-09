@@ -1,0 +1,442 @@
+[
+  {
+    "id": "QA-36",
+    "severity": "Low",
+    "module": "API / all",
+    "status": "Fixed — retested (Pass)",
+    "title": "Authenticated API responses carried no Cache-Control header",
+    "steps": "GET /api/users with a valid token; inspect response headers.",
+    "expected": "Personal/financial JSON is not stored by browsers or shared proxies (Cache-Control: no-store).",
+    "actual": "No Cache-Control header at all.",
+    "rootCause": "app.ts set helmet + Permissions-Policy but no default caching policy; only the signed-link file routes set their own.",
+    "fix": "backend/src/app.ts: default Cache-Control: no-store before the routers (file routes override with private max-age).",
+    "files": [
+      "backend/src/app.ts",
+      "backend/src/routes/apiCaching.test.ts"
+    ],
+    "retest": "api-qa SEC-HDR-002 Pass on the restarted API; backend suite 28 files / 351 tests Pass (incl. geoPhotoFiles).",
+    "tests": [
+      "R:SEC-HDR-002",
+      "UNIT-BE-003",
+      "SAN-001"
+    ]
+  },
+  {
+    "id": "QA-37",
+    "severity": "Low",
+    "module": "Backend tests",
+    "status": "Fixed — retested (Pass)",
+    "title": "passwords.test.ts timed out under a loaded full-suite run",
+    "steps": "Run the whole backend suite while another suite is running.",
+    "expected": "bcrypt tests pass.",
+    "actual": "Two different tests in passwords.test.ts exceeded vitest's 5 s default (5123 ms, 5261 ms); pass 3/3 in isolation.",
+    "rootCause": "bcrypt is intentionally slow and the file hashes in every test; default timeout too tight under CPU contention. Not a product defect.",
+    "fix": "describe-level timeout of 30 s; assertions unchanged.",
+    "files": [
+      "backend/src/lib/passwords.test.ts"
+    ],
+    "retest": "Full backend suite Pass (351/351) after the change.",
+    "tests": [
+      "UNIT-BE-002"
+    ]
+  },
+  {
+    "id": "QA-38",
+    "severity": "Medium",
+    "module": "Projects, Funds & UC (accessibility)",
+    "status": "Fixed — retested (Pass)",
+    "title": "Progress bars had no accessible name (200 on Projects); aria-controls pointed at a missing element (8 on Funds)",
+    "steps": "Run axe-core (WCAG 2.1 A/AA) on /projects and /funds-uc.",
+    "expected": "aria-progressbar-name and aria-valid-attr-value rules pass (WCAG 4.1.2).",
+    "actual": "aria-progressbar-name x200 (serious) and aria-valid-attr-value x8 (critical).",
+    "rootCause": "ProgressBar rendered role=progressbar without aria-label; WhereCards always set aria-controls although the breakup panel exists only when a card is selected.",
+    "fix": "ProgressBar: aria-label (default 'Progress', optional label prop). FundsBlock: aria-controls only while the panel exists. No visual change.",
+    "files": [
+      "frontend/src/components/projects/ProgressBar.tsx",
+      "frontend/src/components/fundsUc/FundsBlock.tsx",
+      "frontend/src/components/projects/ProgressBar.test.tsx"
+    ],
+    "retest": "axe re-run: both rules absent; frontend lint + app typecheck exit 0; ProgressBar tests 3/3.",
+    "tests": [
+      "R:A11Y-AXE-001",
+      "SAN-002",
+      "UNIT-FE-002"
+    ]
+  },
+  {
+    "id": "QA-39",
+    "severity": "Low",
+    "module": "Projects (responsive)",
+    "status": "Fixed — retested (Pass)",
+    "title": "Projects toolbar overflowed a 320 px screen by 21 px (page scrolled sideways)",
+    "steps": "Open /projects at 320 px wide.",
+    "expected": "No horizontal document scroll.",
+    "actual": "documentElement.scrollWidth 341 vs 320; the 'Delayed Projects / Download / Columns' control group did not wrap.",
+    "rootCause": "Inner control group lacked flex-wrap (outer row was fixed earlier in 'Task 9' for 390 px).",
+    "fix": "Added flex-wrap to the inner group; no effect when the row fits.",
+    "files": [
+      "frontend/src/components/projects/ProjectsTable.tsx"
+    ],
+    "retest": "ui-qa RESP-UI-001 Pass: 15 pages x 4 widths (1440/768/390/320) on dev and production bundle.",
+    "tests": [
+      "R:RESP-UI-001",
+      "SAN-003"
+    ]
+  },
+  {
+    "id": "QA-40",
+    "severity": "High",
+    "module": "All pages (accessibility / GIGW)",
+    "status": "Open — needs design approval",
+    "title": "Colour contrast below WCAG AA on 789 elements across all 15 pages",
+    "steps": "axe-core color-contrast on every page.",
+    "expected": "Text contrast >= 4.5:1 (3:1 for large text).",
+    "actual": "Worst offenders: #9CA3AF on white = 2.53:1 (small captions, 'projects' sub-labels, table meta) 57 nodes on the 6 pages sampled; #059669 on white 3.76; #0891B2 on white 3.68; #6B7280 on #FEF2F2 4.41; #D57777 'Inactive' badge 2.94.",
+    "rootCause": "Light-grey / mid-tone text colours chosen for look; not checked against AA.",
+    "fix": "Proposed, NOT applied: darken #9CA3AF -> #6B7280 (4.83:1), #059669 -> #047857, #0891B2 -> #0E7490, badge text darker. This changes the visual design, which the brief forbids without approval.",
+    "files": [
+      "frontend/src/**/*.tsx (Tailwind arbitrary colours)",
+      "qa/reports/axe-violations.json"
+    ],
+    "retest": "n/a (open)",
+    "tests": [
+      "R:A11Y-AXE-001",
+      "A11Y-001"
+    ]
+  },
+  {
+    "id": "QA-41",
+    "severity": "Medium",
+    "module": "Projects, Funds & UC, Audit Trail (accessibility)",
+    "status": "Open — needs approval (interaction change)",
+    "title": "Interactive controls nested inside clickable table rows (110 nodes)",
+    "steps": "axe nested-interactive on /projects, /funds-uc, /audit.",
+    "expected": "A row exposed as role=button must not contain buttons/links (WCAG 4.1.2).",
+    "actual": "<tr role=\"button\" tabindex=\"0\"> contains Edit/Delete/export buttons and links.",
+    "rootCause": "Whole-row click-to-open pattern (ProjectsTable, DrillTable, SchemesPage, OmPage, MD briefing) built with role=button on the row.",
+    "fix": "Proposed, NOT applied: make the project name the single link/button that opens the dialog and drop role=button from the row, keeping mouse click on the row. Changes keyboard/screen-reader behaviour, so needs approval and a regression pass.",
+    "files": [
+      "frontend/src/components/projects/ProjectsTable.tsx",
+      "frontend/src/components/summary/DrillTable.tsx",
+      "frontend/src/pages/SchemesPage.tsx",
+      "frontend/src/pages/OmPage.tsx"
+    ],
+    "retest": "n/a (open)",
+    "tests": [
+      "R:A11Y-AXE-001"
+    ]
+  },
+  {
+    "id": "QA-42",
+    "severity": "Medium",
+    "module": "All pages (accessibility)",
+    "status": "Open — to investigate and fix with approval",
+    "title": "Accessible name does not contain the visible label (42 nodes; WCAG 2.5.3)",
+    "steps": "axe label-content-name-mismatch on every page (a sidebar/utility button whose aria-label/title differs from its visible text).",
+    "expected": "Voice-control users can activate a control by its visible text.",
+    "actual": "42 nodes, present on 17 page views (shared layout controls).",
+    "rootCause": "aria-label text differs from the visible text on a shared layout button (not yet pinpointed to one component).",
+    "fix": "Pending: align aria-label with visible text. Low-risk but touches shared layout; listed for approval.",
+    "files": [
+      "frontend/src/components/layout/*"
+    ],
+    "retest": "n/a (open)",
+    "tests": [
+      "R:A11Y-AXE-001"
+    ]
+  },
+  {
+    "id": "QA-43",
+    "severity": "Low",
+    "module": "Overview, Funds & UC (charts)",
+    "status": "Open — library-generated",
+    "title": "Chart slices (Recharts) have role=img without alternative text (18 nodes)",
+    "steps": "axe svg-img-alt on Overview and Funds.",
+    "expected": "Chart segments or the chart as a whole have a text alternative; data also available as text.",
+    "actual": "<path class=recharts-sector> without a name.",
+    "rootCause": "Recharts renders unnamed SVG; no aria-label/summary supplied by the app.",
+    "fix": "Proposed: aria-label / visually-hidden data summary on the chart wrapper. Not applied.",
+    "files": [
+      "frontend/src/components/overview/*",
+      "frontend/src/components/fundsUc/*"
+    ],
+    "retest": "n/a (open)",
+    "tests": [
+      "R:A11Y-AXE-001"
+    ]
+  },
+  {
+    "id": "QA-44",
+    "severity": "Medium",
+    "module": "Auth / session (availability)",
+    "status": "Open — needs approval (security control)",
+    "title": "Session refresh is limited to 20 per minute per IP: users sharing an office address can be sent to the sign-in page",
+    "steps": "From one address, load pages ~20 times within a minute (each full load calls /api/auth/refresh). The next reload gets 429 and the app shows the sign-in page although the session cookie is valid.",
+    "expected": "A legitimate user is not signed out because colleagues on the same NAT address are active.",
+    "actual": "Reproduced in ui-qa run 1: after ~20 loads every further load redirected to /login (429 on refresh).",
+    "rootCause": "refreshLimiter = 20/min keyed on req.ip (routes/auth.ts 'Refresh has no username in body — stays IP-keyed'); a government office is typically one NAT address. Token expiry (15 min) alone creates ~7 refreshes/min for 100 active users.",
+    "fix": "Proposed, NOT applied: make the limit configurable (like LOGIN_RATE_LIMIT_PER_IP) and raise the default, and/or key by refresh-token id. Security control — needs owner approval.",
+    "files": [
+      "backend/src/lib/rateLimit.ts",
+      "backend/src/routes/auth.ts"
+    ],
+    "retest": "n/a (open)",
+    "tests": []
+  },
+  {
+    "id": "QA-45",
+    "severity": "Low",
+    "module": "Test infrastructure",
+    "status": "Open — recommendation",
+    "title": "Existing e2e suites sign in repeatedly and depend on the 20/min refresh budget; non-Chromium browsers run only login.spec",
+    "steps": "Run the audit suites back-to-back.",
+    "expected": "Suites independent of rate limits; key pages tested in Firefox/WebKit/Edge.",
+    "actual": "Need higher login limits and spacing; COMP-002 not covered.",
+    "rootCause": "Config scopes non-Chromium projects to login.spec.ts; suites sign in per test.",
+    "fix": "Recommendation only (reuse storageState; add cross-browser smoke).",
+    "files": [
+      "frontend/playwright.config.ts"
+    ],
+    "retest": "n/a",
+    "tests": [
+      "COMP-002"
+    ]
+  },
+  {
+    "id": "QA-46",
+    "severity": "Medium",
+    "module": "Projects register",
+    "status": "Fixed and retested",
+    "title": "Projects serial numbers restart on every page (page 2 showed 1–47); pager had only First/Next, no Previous/Last/total/page size; CoS/EoT footer said \"Offset 25\"",
+    "steps": "Open /projects with 97+ projects; click Next page.",
+    "expected": "Page 1: 1–50, page 2: 51–97, with Previous/Last and a total.",
+    "actual": "S.No. used the row's index inside the fetched page (i + 1), so every page began at 1; the list API returned no total, so there was no Last button or page count.",
+    "rootCause": "ProjectsTable rendered `i + 1` for the page slice; ProjectsPage kept only a forward cursor.",
+    "fix": "List API additive: `total` and `offset` (and priority filter). New shared lib/pagination.ts + ui/Pager (First/Previous/Next/Last, Page X of Y, Showing X–Y of N, rows per page 25/50/100). ProjectsPage tracks page + size, resets to page 1 on any filter change and clamps if the set shrinks; S.No. = page start + index. CoS/EoT returns `total` and uses the same Pager.",
+    "files": [
+      "backend/src/services/projectsService.ts",
+      "backend/src/lib/kpi.ts",
+      "backend/src/routes/kpis.ts",
+      "frontend/src/pages/ProjectsPage.tsx",
+      "frontend/src/pages/CosEotPage.tsx",
+      "frontend/src/components/ui/Pager.tsx",
+      "frontend/src/lib/pagination.ts",
+      "frontend/src/components/projects/ProjectsTable.tsx"
+    ],
+    "retest": "Unit (19), API walk (16 checks), browser (22 checks) all Pass; reverting the fix makes 5 of 9 page tests fail.",
+    "tests": [
+      "S:pag-unit",
+      "R:UI-PAG-003",
+      "R:UI-PAG-004",
+      "R:UI-PAG-005"
+    ]
+  },
+  {
+    "id": "QA-47",
+    "severity": "Medium",
+    "module": "Pickers and drill-downs",
+    "status": "Fixed and retested",
+    "title": "Add Action / MoM project pickers, MoM form, Overview drill table and MD scheme summary fetched only the first 100 projects",
+    "steps": "With 125 projects open Management Actions → Add Action and open the project list.",
+    "expected": "All 125 projects selectable.",
+    "actual": "Code requested limit 100 once and never followed the cursor; projects 101–125 could not be chosen and drill counts/KPIs covered only 100 (the drill table printed \"(showing first page)\").",
+    "rootCause": "Single-page fetch against a 100-row API cap.",
+    "fix": "New useListAllProjectsQuery walks the cursor (same method the Tender list already used). Five call sites switched; \"(showing first page)\" removed.",
+    "files": [
+      "frontend/src/app/api/projectsApi.ts",
+      "frontend/src/pages/MgmtActionsPage.tsx",
+      "frontend/src/pages/MoMPage.tsx",
+      "frontend/src/components/mom/MoMForm.tsx",
+      "frontend/src/components/summary/DrillTable.tsx",
+      "frontend/src/components/md/MdSchemeSummaryModal.tsx"
+    ],
+    "retest": "Browser: Add Action and MoM form each offer 125 project options. Not browser-checked: the drill table and MD scheme summary (type-checked and unit-suite only).",
+    "tests": [
+      "R:UI-PAG-060",
+      "R:UI-PAG-062"
+    ]
+  },
+  {
+    "id": "QA-48",
+    "severity": "Low",
+    "module": "MoM",
+    "status": "Fixed (latent) — not reproducible with current data",
+    "title": "MoM list showed only the first 50 meetings",
+    "steps": "Needs more than 50 meetings (demo data has 12).",
+    "expected": "All meetings.",
+    "actual": "useListMomQuery({limit: 50}) with no further paging.",
+    "rootCause": "Single-page fetch.",
+    "fix": "useListAllMomQuery walks the cursor.",
+    "files": [
+      "frontend/src/app/api/momApi.ts",
+      "frontend/src/pages/MoMPage.tsx"
+    ],
+    "retest": "API cursor walk identical at 3 page sizes; list header shows 12 of 12. The >50 case itself was not exercised (no data).",
+    "tests": [
+      "R:PAG-API-031",
+      "R:UI-PAG-061"
+    ]
+  },
+  {
+    "id": "QA-49",
+    "severity": "Low",
+    "module": "Projects register",
+    "status": "Fixed and retested",
+    "title": "Priority filter was applied only to the rows already on screen",
+    "steps": "Filter priority = High on a multi-page register.",
+    "expected": "All High-priority projects across pages.",
+    "actual": "Backend had no priority filter; the page dropped non-matching rows of the current page, so counts and pages were wrong.",
+    "rootCause": "Client-side filter on a server-paged list.",
+    "fix": "Added `priority` to the list API (SQL) and removed the client-side filter.",
+    "files": [
+      "backend/src/services/projectsService.ts",
+      "frontend/src/pages/ProjectsPage.tsx"
+    ],
+    "retest": "API partitions the set by priority; browser shows 30 High across the register.",
+    "tests": [
+      "R:PAG-API-011",
+      "R:UI-PAG-013"
+    ]
+  },
+  {
+    "id": "QA-50",
+    "severity": "Low",
+    "module": "Audit Trail",
+    "status": "Fixed (code only)",
+    "title": "Audit \"Project ID\" filter changed the query on every keystroke but only reset the cursor on blur",
+    "steps": "Go to page 2, type a project id.",
+    "expected": "Page 1 of the filtered rows.",
+    "actual": "The old page-2 cursor was sent with the new filter until the field lost focus, skipping rows.",
+    "rootCause": "goFirst() wired to onBlur only.",
+    "fix": "Reset the cursor in onChange.",
+    "files": [
+      "frontend/src/pages/AuditTrailPage.tsx"
+    ],
+    "retest": "Not exercised in a browser test; covered by type-check only. Row-range text on Audit was verified.",
+    "tests": [
+      "R:UI-PAG-030"
+    ]
+  },
+  {
+    "id": "OBS-01",
+    "severity": "Info",
+    "module": "User Management",
+    "status": "Observation — by design",
+    "title": "PD can open User Management; list is hierarchical (MD sees 9 accounts, Admin 5, PD only Viewer accounts)",
+    "steps": "GET /api/users as each role.",
+    "expected": "n/a",
+    "actual": "As described; PD cannot create/edit, may delete Viewers.",
+    "rootCause": "n/a",
+    "fix": "None. Department to confirm PD should manage Viewer accounts.",
+    "files": [],
+    "retest": "n/a",
+    "tests": []
+  },
+  {
+    "id": "OBS-02",
+    "severity": "Info",
+    "module": "Geo photos",
+    "status": "Observation — documented intentional",
+    "title": "Any signed-in role, including Viewer, can add geo-photo URLs to a project",
+    "steps": "POST /api/projects/:id/geo-photos as Viewer -> reaches validation (400).",
+    "expected": "n/a",
+    "actual": "Allowed by code comment 'Viewer allowed per RBAC matrix'.",
+    "rootCause": "n/a",
+    "fix": "None. Owner to confirm that read-only users may add photos.",
+    "files": [],
+    "retest": "n/a",
+    "tests": [
+      "R:RBAC-GEO-001"
+    ]
+  },
+  {
+    "id": "OBS-03",
+    "severity": "Info",
+    "module": "Session",
+    "status": "Observation",
+    "title": "Concurrent sessions are allowed; replaying a logged-out refresh cookie revokes all of that user's sessions",
+    "steps": "ui/api probes SEC-SES-004/005.",
+    "expected": "n/a",
+    "actual": "As described (good practice).",
+    "rootCause": "n/a",
+    "fix": "None. Department to confirm the concurrent-session policy.",
+    "files": [],
+    "retest": "n/a",
+    "tests": [
+      "R:SEC-SES-005"
+    ]
+  },
+  {
+    "id": "OBS-04",
+    "severity": "Info",
+    "module": "Overview / MD briefing",
+    "status": "Observation — formula to confirm",
+    "title": "'Financial utilisation %' = total financial progress ÷ total AA amount (not agreement amount)",
+    "steps": "Compare /api/kpis/overview with MdSchemeSummaryModal.",
+    "expected": "Approved business rule.",
+    "actual": "Implemented consistently in API and MD modal (38.5 % on demo data; would be 52.9 % on agreement amount).",
+    "rootCause": "n/a",
+    "fix": "None. Owner to confirm the denominator.",
+    "files": [
+      "frontend/src/components/md/MdSchemeSummaryModal.tsx"
+    ],
+    "retest": "n/a",
+    "tests": [
+      "R:DATA-KPI-005"
+    ]
+  },
+  {
+    "id": "OBS-05",
+    "severity": "High",
+    "module": "Dependencies",
+    "status": "Open — QA-10 (pending decision)",
+    "title": "npm audit: 2 critical + 9 high (backend), 2 critical + 11 high (frontend); every fix is a major-version upgrade",
+    "steps": "npm audit --json in backend and frontend.",
+    "expected": "No unaccepted high/critical advisories in shipped code.",
+    "actual": "Runtime-relevant: drizzle-orm, nodemailer, uploadthing(+effect), zod (memory exhaustion), react-router, exceljs/unzipper/uuid, pptxgenjs/image-size. Dev-only: vitest, vite, esbuild, tinypool.",
+    "rootCause": "Outdated majors.",
+    "fix": "Not applied: major upgrades need a planned, tested upgrade (previous passes: QA-10).",
+    "files": [
+      "backend/package.json",
+      "frontend/package.json"
+    ],
+    "retest": "n/a",
+    "tests": [
+      "S:audit"
+    ]
+  },
+  {
+    "id": "OBS-06",
+    "severity": "Medium",
+    "module": "Projects, CoS/EoT, drill tables",
+    "status": "Observation — design decision",
+    "title": "Column filters under the table headers narrow only the rows on the current page",
+    "steps": "Type in a column filter on page 1 of a multi-page register.",
+    "expected": "Owner decision.",
+    "actual": "Pre-existing design: the table says \"N projects on this page\" / \"x of y match\". Rows on other pages are not searched; the top filter bar and search are server-side and do work across pages.",
+    "rootCause": "Column filters run in the browser over the fetched page.",
+    "fix": "None (would change the architecture). Options: keep, or load the whole register client-side, or send column filters to the API.",
+    "files": [],
+    "retest": "n/a",
+    "tests": [
+      "PAG-GAP-001"
+    ]
+  },
+  {
+    "id": "OBS-07",
+    "severity": "Low",
+    "module": "Audit Trail",
+    "status": "Observation — decision",
+    "title": "Audit Trail has First/Prev/Next and a row range, but no total or Last button",
+    "steps": "n/a",
+    "expected": "Owner decision.",
+    "actual": "The audit API is cursor-only and returns no total.",
+    "rootCause": "API shape.",
+    "fix": "None. Adding a total + offset (like the project list) would enable Last.",
+    "files": [],
+    "retest": "n/a",
+    "tests": [
+      "PAG-GAP-002"
+    ]
+  }
+]
